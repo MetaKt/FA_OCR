@@ -642,38 +642,62 @@ def contract_schema():
         bill["properties"].pop(f, None)
     bill["required"] = [f for f in bill["required"] if f not in DROPPED_FIELDS]
 
-    bill["properties"][PAGE_INDEX_FIELD] = {"type": "integer", "minimum": 0}
-    bill["required"].append(PAGE_INDEX_FIELD)
-
     def wrapped(kind):
         return {"type": "object",
                 "properties": {"value": {"anyOf": [{"type": kind}, {"type": "null"}]},
                                "confidence": {"type": "number", "minimum": 0, "maximum": 1}},
                 "required": ["value", "confidence"], "additionalProperties": False}
 
+    # Every graft below fills a gap, and only a gap. Their 2026-09-24 contract finally declares all
+    # thirteen, and re-adding one is not the harmless duplicate the note here used to claim: `required`
+    # is a JSON Schema array with `uniqueItems`, so a second entry makes *our validator itself* invalid
+    # and every `validate()` raises before it reads a single bill. Their definition also beats ours
+    # where both exist -- theirs gives `payeeType` an enum of company/individual, and overwriting it
+    # with a bare string would quietly stop us catching a value they would reject.
+    def graft(node, field, kind):
+        if field in node["properties"]:
+            return
+        node["properties"][field] = wrapped(kind)
+        node["required"].append(field)
+
+    # Not through `graft`: this one is a bare integer, not a {value, confidence} field.
+    if PAGE_INDEX_FIELD not in bill["properties"]:
+        bill["properties"][PAGE_INDEX_FIELD] = {"type": "integer", "minimum": 0}
+        bill["required"].append(PAGE_INDEX_FIELD)
+
     for field, kind in ([(f, "string") for f in ADDED_STRING_FIELDS]
                         + [(f, "number") for f in ADDED_NUMBER_FIELDS]):
-        bill["properties"][field] = wrapped(kind)
-        bill["required"].append(field)
+        graft(bill, field, kind)
 
     item = bill["properties"]["lineItems"]["items"]
     for field, kind in ADDED_LINE_ITEM_FIELDS.items():
-        item["properties"][field] = wrapped(kind)
-        item["required"].append(field)
+        graft(item, field, kind)
 
-    def drop_source_regions(node):
-        """sourceRegions sits inside every wrapped field, including the ones in lineItems."""
+    # Both sit inside every wrapped field, including the ones in lineItems, and both carry a Zod
+    # `.default()` on their side -- `sourceRegions` to `[]`, `unreadable` to `false`. Their own note
+    # on `unreadable` says it is defaulted "so a provider that says nothing still parses", so omitting
+    # them is accepted by the contract we are actually judged against. They arrive marked `required`
+    # only because `z.toJSONSchema` lists a defaulted key that way, and honouring that would make our
+    # validator stricter than theirs and fail our own output for a key they fill in themselves.
+    #
+    # `unreadable` distinguishes "the document does not state this" from "it does and I could not read
+    # it". We do not answer that yet; the default is the safer of the two, so silence is correct until
+    # we do.
+    DEFAULTED_KEYS = ("sourceRegions", "unreadable")
+
+    def drop_defaulted(node):
         if not isinstance(node, dict):
             return
         props = node.get("properties")
-        if isinstance(props, dict) and "sourceRegions" in props and "value" in props:
-            props.pop("sourceRegions")
-            node["required"] = [f for f in node.get("required", []) if f != "sourceRegions"]
+        if isinstance(props, dict) and "value" in props:
+            for key in DEFAULTED_KEYS:
+                props.pop(key, None)
+            node["required"] = [f for f in node.get("required", []) if f not in DEFAULTED_KEYS]
         for value in node.values():
             if isinstance(value, dict):
-                drop_source_regions(value)
+                drop_defaulted(value)
 
-    drop_source_regions(bill)
+    drop_defaulted(bill)
     return schema
 
 

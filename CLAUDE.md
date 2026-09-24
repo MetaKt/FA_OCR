@@ -1,8 +1,11 @@
 # ADV Clear — model side
 
 Two-stage local pipeline that turns a scanned Thai expense document into the webapp's
-`billCandidates` JSON. We own **the model half only**; a colleague owns the webapp and the
-contract. Client: บริษัท ทีม คอนซัลติ้ง เอนจิเนียริ่ง แอนด์ แมเนจเมนท์ จำกัด (มหาชน),
+`billCandidates` JSON. **The owner took over the webapp on 2026-09-24 and now owns both halves** —
+the colleague has left the project, so "ask them" is no longer a step and the contract is ours to
+change on both sides. The webapp is `ratanapong2544-arch/team-adv-clear`, cloned to
+`Desktop\Work\team-adv-clear`, base branch `codex/team-latest-2026-09-24`.
+Client: บริษัท ทีม คอนซัลติ้ง เอนจิเนียริ่ง แอนด์ แมเนจเมนท์ จำกัด (มหาชน),
 tax id `0107561000030` — this is *us* on every document, the buyer, never the seller.
 
 **Keep this file current.** It is the shared memory across Claude Code windows. Anything a second
@@ -182,10 +185,15 @@ The IP moved twice today (`.61.45` -> `.253.49` -> `.54.43`). A bind failure tha
 check `Get-NetIPAddress` before killing processes.
 
 ### Next, in order
-1. **phase 07 capacity** — **D6 measured**, see `plan/07-capacity.md` section 1b. Remaining:
-   confirm the three UNCONFIRMED targets with the colleague, ask FA how often a batch is run,
-   then write the server spec. Concurrency 2/5 is not testable here — VRAM says it cannot fit.
-2. Confirm the three toll defaults with FA (below); each is one constant in `src/tolls.py`
+1. **phase 07 capacity** — **D6 measured**, see `plan/07-capacity.md` section 1b. **Chunk size is
+   settled: ≤ 7 pages, read off their code, which already fits the deadline here.** Remaining is
+   concurrency and how often FA runs a batch — the first is now answerable by reading the webapp,
+   the second still needs FA. Concurrency 2/5 is not testable on this laptop; VRAM cannot fit it.
+2. **Run migration `0035`** on the webapp database (`npm run db:migrate`) — written 2026-09-24,
+   not yet applied.
+3. **Correct `handover/README.md`**: it promises we normalise `5-122-100`, and their code now drops
+   any non-digit category id instead of sending it.
+4. Confirm the three toll defaults with FA (below); each is one constant in `src/tolls.py`
 
 ---
 
@@ -206,38 +214,54 @@ check `Get-NetIPAddress` before killing processes.
 
 ## Contract with the webapp team
 
-Their handover lives in **their repo**, `docs/handover/model/`, on branch **`master`** — the
-default branch `codex/adv-clear-implementation` is 37 commits behind and will not have it.
+The handover lives in the webapp repo, `docs/handover/model/`, on **`codex/team-latest-2026-09-24`**.
+Read that branch: the GitHub default `codex/adv-clear-implementation` is weeks and seven migrations
+behind, and `master` is not the base either. `bill-extraction.schema.json` is **generated** from
+`packages/contracts/src/extraction.ts` by `npm run handover:model` — change the Zod schema, never
+the JSON by hand.
 
-Settled as of 2026-09-01:
+Settled as of 2026-09-01, corrected 2026-09-24 against the code rather than their notes:
 
-- **`x-category-id`** is now sent on every request: lowercase, digits, sanitised to
-  `[0-9A-Za-z._-]` capped at 64, omitted when empty. An absent header keeps today's behaviour.
+- **`x-category-id`** is **digits only, whole string** (`/^[0-9]{1,64}$/` in
+  `localVisionProvider.ts`). A value that fails it is **dropped entirely** and logged
+  `LOCAL_VISION_CATEGORY_ID_NOT_NUMERIC`, not repaired. This is fine — every id in their catalogue
+  is digits (59/59) and every key in `data/category_rules.json` is digits (85/85) — but
+  `handover/README.md` still promises we normalise `5-122-100`, which their code no longer sends.
+  An absent header still means the shared prompt.
 - **`confidence`**: their review UI already thresholds at **`< 0.5`**, so our `0.3` on an
   arithmetically suspect field flags immediately. No UI work needed on their side.
 - **`evidence[].role`**: safe to release **one role at a time**. Settled 2026-09-02: **keep
   every role detected** — a page headed ใบเสร็จรับเงิน/ใบกำกับภาษี gets two entries, not a
   choice. Verified against their schema: `evidence` has no uniqueness constraint and a
   double-tagged page validates.
-- **`payeeType`** — **ours emits two: `company` / `individual`.** A round-3 list of theirs is
-  recorded here as having carried a third, `shop`, but that document never reached us and **their
-  schema file does not declare `payeeType` at all**, so nothing on their side depends on it.
-  Emitting fewer values than a consumer declares is always safe. We tried `shop` for one day and
-  removed it — the field picks ภ.ง.ด.3 vs ภ.ง.ด.53 and `shop` answers neither. **If they insist on
-  three, ask what a `shop` files before implementing it.**
+- **`payeeType` is `company` / `individual` on both sides.** The webapp declared a third value,
+  `shop`, until **2026-09-24, when it was removed there too** — enum, reviewer patch schema, UI
+  dropdown, and a `0035` migration narrowing the `check` constraint. It answered neither return, and
+  `decideWithholdingForm` had always sent it to NONE/needsDecision, exactly where `null` goes. The
+  "shop carries its own evidence rule" justification was **backwards**: no rule row or selector has
+  ever keyed on `payeeType`, and the policy groups ร้านค้า *with* บุคคลธรรมดา on one evidence set.
+  "Policy 88/2568" does exist in their docs, but the three-party split is not in the policy
+  transcript — the pattern that document itself warns about.
 - **A ninth `evidence[].role`, `withholding_certificate`,** was agreed 2026-09-02 for the
-  50 ทวิ certificate. **Their schema file does not declare it yet**, so we detect the page and
-  withhold the tag — emitting an undeclared enum value fails validation and voids the whole
-  chunk. It appears by itself the moment the new file lands.
-- **`BillCandidate` has exactly 31 keys.**
+  50 ทวิ certificate. **Still not declared** — re-verified 2026-09-24, the enum is 8 — so we detect
+  the page and withhold the tag. Adding it now means editing `extraction.ts` and regenerating.
+- **`BillCandidate` has exactly 32 keys**, all required, `additionalProperties: false`. Our derived
+  `contract_schema()` matches it key for key.
+- **Two wrapped-field keys are theirs to fill, not ours**: `sourceRegions` and `unreadable`, both
+  carrying a Zod `.default()`. `contract_schema()` strips both. `unreadable` (prompt v7, migration
+  0029) says *the document states this and the model could not read it*, as against a plain null
+  meaning *not stated*. **We do not answer it yet**; `false` is the safer default. Answering it is
+  a real future win — it would route a reviewer to the page instead of past it.
 - **`evidence[].role`** is one of 8: `receipt`, `tax_invoice`, `cash_bill`, `id_document`,
   `transfer_slip`, `exchange_rate_evidence`, `approval_document`, `other`.
 
 Still outstanding:
 
-- **Schema files never delivered** — third round. `bill-extraction.schema.json` and
-  `sample-response.json` are generated but were still uncommitted as of their last message. The
-  file we hold is dated **2026-08-10**.
+- ~~Schema files never delivered~~ — **closed 2026-09-24.** They had been committed since
+  2026-09-02; we simply had no repo access to see them. `contract/bill-extraction.schema.json` and
+  the Downloads copy both now hold the real file. **Both must be updated together** — the Downloads
+  path is what `CONTRACT_SCHEMA` defaults to, `contract/` is what `setup-vast.sh` ships to a rental
+  box, and the stale one wins silently wherever it is read.
 - Three FA decisions on merged toll rows: `documentDate`, VAT fields, `originalDocumentNumber`.
 - Which role for a document headed **ใบเสร็จรับเงิน/ใบกำกับภาษี** (both at once).
 
@@ -248,13 +272,15 @@ Still outstanding:
 |---|---|
 | Lao support, 95% accuracy gate | dropped by the user |
 | 5-minute worker lease | **superseded → 900 s**, plus a 660 s client abort, confirmed 2026-08-28 |
-| ≤ 40 MB / 40-page chunks | **not superseded.** Still their stated requirement |
+| ≤ 40 MB / 40-page chunks | **not ours.** Their code splits to `LOCAL_VISION_MAX_PAGES = 7` whenever the provider is local; 40 pages is the Gemini path |
 | 300 pages per job, 5 concurrent | **not superseded.** Ours is `MAX_CONCURRENT=1` |
 
-`serving/config.py` used to call a 7-page chunk "their ceiling". **Nothing they sent says that** —
-it was the size of the test files they happened to send, written down as a requirement. Retracted
-2026-09-02. Do not size hardware against the bottom three rows until they are reaffirmed;
-`plan/07-capacity.md` section 1 carries the same table.
+`serving/config.py` used to call a 7-page chunk "their ceiling", and that was **retracted in error
+on 2026-09-02**. Nothing they *sent* said it; their code said it all along and still does —
+`LOCAL_VISION_MAX_PAGES = 7`, applied only when the provider is local. **A local chunk is ≤ 7
+pages**, so 7 × 57.1 s ≈ 400 s already fits the 600 s deadline on this laptop and the 40-page sizing
+in `plan/07-capacity.md` section 1 was never our problem. What is still open there is concurrency
+and how often FA runs a batch, not chunk size.
 
 ---
 
@@ -284,6 +310,47 @@ it was the size of the test files they happened to send, written down as a requi
 ## Changelog
 
 Newest first. **Add an entry whenever behaviour changes.**
+
+### 2026-09-24 (we read their repo at last, and four facts here were wrong)
+- **The owner took over the webapp.** Both halves are now ours; the colleague has left. Cloned to
+  `Desktop\Work\team-adv-clear`, working branch off `codex/team-latest-2026-09-24`. Everything below
+  was read off their code, not off a note.
+- **Their contract is 32 keys and had been committed since 2026-09-02.** The file we validated
+  against was dated 2026-08-10 and declared **22**, plus three category-suggestion keys their v3
+  removed. `DROPPED_FIELDS` already stripped all three, so we never emitted them — harmless by luck,
+  not by design.
+- **Our derived validator and their published contract are the same 32 keys, set-identical.** Verified
+  by pointing `CONTRACT_SCHEMA` at their file. Every graft in `stage2_extract.py` is now redundant.
+- **Dropping in their schema broke validation, and the code's own comment was wrong about why.** It
+  said a duplicate graft "would be harmless"; `required` is a JSON Schema array with `uniqueItems`,
+  so re-adding 14 fields made *our validator itself invalid* and every `validate()` raised before
+  reading a bill. `graft()` now fills a gap and only a gap.
+- **That also restores a constraint we had been destroying.** The graft overwrote their `payeeType`
+  enum with a bare string, so an illegal value would pass here and fail there. `company|individual`
+  is now enforced on our side for the first time.
+- **`unreadable` is a contract key we had never heard of** (their prompt v7, migration 0029): it
+  separates *the document does not state this* from *it does and I could not read it*. It arrives
+  marked required but carries a Zod `.default(false)` — their note says it is defaulted "so a
+  provider that says nothing still parses" — so `contract_schema()` strips it exactly as it has
+  always stripped `sourceRegions`. **We do not answer it yet, and answering it is a real future win.**
+- **`relatedDocumentNumber` now emits**, as the null they asked for, because their file finally
+  declares it. 31 keys became 32 **with no code change** — the 2026-08-31 gate did its job.
+- **Verified rather than reasoned:** our assembled output parses clean through their own
+  `BillExtractionResponseSchema`, with their defaults filling `unreadable=false` and
+  `sourceRegions=[]`. 438 checks pass.
+- **`shop` is gone from the webapp too.** It named neither return, `decideWithholdingForm` already
+  routed it to NONE/needsDecision, and the "its own evidence rule" claim was backwards — the policy
+  groups ร้านค้า *with* บุคคลธรรมดา, and no rule ever keyed on `payeeType`. Removed from the enum,
+  the reviewer patch schema and the UI, with migration `0035` narrowing the `check` constraint.
+  `decideWithholdingForm` keeps its `default` branch so a legacy row still reaches a person.
+  **1,617 webapp tests pass.** `0035` is written but **not run** — it needs `npm run db:migrate`.
+- **`x-category-id` is digits-only now** and a malformed id is dropped, not repaired. Harmless —
+  their catalogue is 59/59 digits and our rules 85/85 — but `handover/README.md` still promises a
+  normalisation their code no longer performs. **Fix that doc.**
+- **The 7-page chunk was real; the 2026-09-02 retraction was wrong.** See the contract section.
+- **A test expired rather than broke.** `test_regions` asserted `relatedDocumentNumber` was absent
+  *because* their file did not declare it. It now builds both schemas itself, so it tests the
+  mechanism instead of the state of a file that was always going to change.
 
 ### 2026-09-18 (a speed-test set is now in git)
 - **Owner's decision: push what the Vast box needs**, so a rental is one `git clone`. Committed:

@@ -157,11 +157,16 @@ check("_pages gone", R.SPAN_KEY in out[0], False)
 check("regions survive it", pages_of(out[0]), [0, 1])
 
 print("\ndeclared-01  a key is sent only once their own file declares it")
-# `relatedDocumentNumber` arrived as a required key in their v6 announcement on 2026-08-28, but
-# the file itself did not. Sending it against their older file would fail
-# `additionalProperties: false` and void the whole chunk; omitting it once the new file lands
-# fails just as hard. So the answer is read from whichever file is actually on disk.
+# `relatedDocumentNumber` arrived as a required key in their v6 announcement on 2026-08-28 before the
+# file itself carried it; their 2026-09-24 contract finally does. Sending it against a file that does
+# not declare it fails `additionalProperties: false` and voids the whole chunk; omitting it once the
+# new file lands fails just as hard. So the answer is read from whichever file is actually on disk.
+#
+# Both files are built here rather than assuming the state of the one on disk. Asserting "absent"
+# against their real contract is what broke this test the day that contract caught up -- the
+# behaviour was right and the fixture had expired.
 import json
+import os
 import tempfile
 
 import stage2_extract as s2
@@ -169,28 +174,52 @@ import stage2_extract as s2
 reduced = {"billCandidates": [{"originalTotal": {"value": 100.0, "confidence": 0.9},
                                "lineItems": []}]}
 
-before = s2.assemble(reduced, page_index=0, transcript="x")["billCandidates"][0]
-check("absent while their file does not declare it", "relatedDocumentNumber" in before, False)
-check("and the response still validates", s2.validate({"billCandidates": [before]})[0], True)
+live = json.loads(s2.CONTRACT_SCHEMA.read_text(encoding="utf-8"))
 
-schema = json.loads(s2.CONTRACT_SCHEMA.read_text(encoding="utf-8"))
-item = schema["properties"]["billCandidates"]["items"]
-item["properties"]["relatedDocumentNumber"] = item["properties"]["originalDocumentNumber"]
-item["required"].append("relatedDocumentNumber")
-patched = Path(tempfile.gettempdir()) / "v6-with-related.schema.json"
-patched.write_text(json.dumps(schema), encoding="utf-8")
 
-original, s2.CONTRACT_SCHEMA = s2.CONTRACT_SCHEMA, patched
+def schema_declaring(name, declares, stamp):
+    """Their schema with `relatedDocumentNumber` forced in or out.
+
+    `declared_fields` caches on mtime alone, so two files written in the same instant would look
+    like one to the cache. The stamps are set explicitly to keep the two apart.
+    """
+    schema = json.loads(json.dumps(live))
+    item = schema["properties"]["billCandidates"]["items"]
+    if declares:
+        item["properties"]["relatedDocumentNumber"] = item["properties"]["originalDocumentNumber"]
+        if "relatedDocumentNumber" not in item["required"]:
+            item["required"].append("relatedDocumentNumber")
+    else:
+        item["properties"].pop("relatedDocumentNumber", None)
+        item["required"] = [f for f in item["required"] if f != "relatedDocumentNumber"]
+    path = Path(tempfile.gettempdir()) / name
+    path.write_text(json.dumps(schema), encoding="utf-8")
+    os.utime(path, (stamp, stamp))
+    return path
+
+
+original = s2.CONTRACT_SCHEMA
+without = schema_declaring("v6-without-related.schema.json", False, 1_000_000_000)
+with_it = schema_declaring("v6-with-related.schema.json", True, 1_000_000_001)
 try:
+    s2.CONTRACT_SCHEMA = without
+    before = s2.assemble(reduced, page_index=0, transcript="x")["billCandidates"][0]
+    check("absent while their file does not declare it", "relatedDocumentNumber" in before, False)
+    check("and the response still validates", s2.validate({"billCandidates": [before]})[0], True)
+
+    s2.CONTRACT_SCHEMA = with_it
     after = s2.assemble(reduced, page_index=0, transcript="x")["billCandidates"][0]
     check("present once it does", after.get("relatedDocumentNumber"),
           {"value": None, "confidence": 0.0})
     check("and that response validates too", s2.validate({"billCandidates": [after]})[0], True)
 finally:
     s2.CONTRACT_SCHEMA = original
-    patched.unlink(missing_ok=True)
+    without.unlink(missing_ok=True)
+    with_it.unlink(missing_ok=True)
 
-check("the cache follows the file back", "relatedDocumentNumber" in s2.declared_fields(), False)
+declared_live = "relatedDocumentNumber" in live["properties"]["billCandidates"]["items"]["properties"]
+check("the cache follows the file back",
+      "relatedDocumentNumber" in s2.declared_fields(), declared_live)
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
