@@ -132,10 +132,14 @@ for t in tolls payee doctypes slips personlink category arith degeneracy retry r
 .\.venv\Scripts\python.exe -m uvicorn serving.app:app --host <today's IP> --port 8000
 ```
 
-`--host` must be today's LAN IP — never `0.0.0.0`, and never `127.0.0.1` (uvicorn binds one
-address, so loopback will not be listening). The IP is DHCP and **moves constantly**; the user
-tells the colleague the new IP before each test. This is handled manually and needs no
-automation, and no warnings about it.
+**Since 2026-09-24 the webapp runs on this same laptop, so `--host 127.0.0.1` is now correct** and
+`LOCAL_VISION_URL=http://127.0.0.1:8000`. The old rule — today's LAN IP, never loopback — existed
+only because the colleague's laptop had to reach this one across the LAN. **This also stays right
+in production** on the planned single box, where the worker and the model share a host; loopback
+means nothing on the network can reach the model at all. Only a split box (GPU separate from the
+worker) needs the LAN IP back, and that is one env var plus this flag, never a code change.
+
+uvicorn binds **one** address, so whatever is chosen here must match `LOCAL_VISION_URL` exactly.
 
 Windows notes: prefix Python with `PYTHONIOENCODING=utf-8` or cp1252 throws on Thai output.
 `pdftoppm`/poppler is **not** installed — render pages with pypdfium2. PowerShell has no inline
@@ -185,10 +189,12 @@ The IP moved twice today (`.61.45` -> `.253.49` -> `.54.43`). A bind failure tha
 check `Get-NetIPAddress` before killing processes.
 
 ### Next, in order
-1. **phase 07 capacity** — **D6 measured**, see `plan/07-capacity.md` section 1b. **Chunk size is
-   settled: ≤ 7 pages, read off their code, which already fits the deadline here.** Remaining is
-   concurrency and how often FA runs a batch — the first is now answerable by reading the webapp,
-   the second still needs FA. Concurrency 2/5 is not testable on this laptop; VRAM cannot fit it.
+1. **phase 07 capacity** — **chunk size and concurrency are both settled now.** Chunks are ≤ 7 pages
+   (their code), and the 5090 measurement on 2026-09-25 gives ~17 pages/min with **4 in flight as
+   the operating point**. Two things remain: **raise `MAX_CONCURRENT` from 1 to 4**, which is the
+   only thing standing between that measurement and real throughput, and **ask FA how often a batch
+   is run and how many sets arrive together** — the last number the server spec needs. Sizing is
+   now a question of *how many* GPUs, not how big: the card is compute-bound at 20.7 GB of 32.
 2. **Run migration `0035`** on the webapp database (`npm run db:migrate`) — written 2026-09-24,
    not yet applied.
 3. **Correct `handover/README.md`**: it promises we normalise `5-122-100`, and their code now drops
@@ -302,6 +308,15 @@ and how often FA runs a batch, not chunk size.
   gradient actually reaches the answer before spending runs on it. See Known defects.
 - Ollama shares a prompt cache across requests, so a page's output can depend on what ran before
   it. `ocr_pipeline.unload()` exists to get independent measurements.
+- **Concurrency is limited by compute, not VRAM — measured on a 5090, 2026-09-25.** Peak VRAM held
+  flat at 20.7 GB of 32 from 1 to 8 requests in flight while throughput plateaued at 15–17
+  pages/min. `setup-vast.sh` derives streams as `(VRAM − 2000 MiB) / 5351 MiB`, which models a
+  memory limit and therefore **overstates what a large card buys**. It is fine as a floor for "will
+  it fit"; it is not a throughput estimate. Two smaller cards beat one larger one.
+- **`OLLAMA_NUM_PARALLEL` must be confirmed on the running server, not assumed from a script.** A
+  whole concurrency run was wasted on 2026-09-18 because Vast's template had already started Ollama
+  before `setup-vast.sh` set it, and the result — flat throughput — looked like a hardware ceiling
+  rather than a misconfiguration.
 - Attachment page-count metadata is unreliable (claimed 611 pages for a 216-page PDF). Verify
   with pypdfium2.
 
@@ -310,6 +325,39 @@ and how often FA runs a batch, not chunk size.
 ## Changelog
 
 Newest first. **Add an entry whenever behaviour changes.**
+
+### 2026-09-25 (the 5090 concurrency question, answered — and it is compute, not VRAM)
+- **The 2026-09-18 flat result was the config, exactly as suspected.** With `OLLAMA_NUM_PARALLEL=5`
+  set and confirmed, throughput is no longer flat. **That entry's "cause not established" is now
+  resolved, and its ~10.4 pages/min must not be quoted as anything.**
+- **Measured, RTX 5090, 30 pages per level, 0 errors at every level:**
+
+  | in flight | 1 | 2 | 3 | 4 | 5 | 6 | 8 |
+  |---|---|---|---|---|---|---|---|
+  | pages/min | 9.7 | 12.6 | 12.5 | 14.8 | 14.0 | 15.1 | 16.7 |
+  | per page avg (s) | 6.2 | 9.4 | 14.3 | 15.6 | 21.0 | 23.0 | 27.2 |
+  | per page p95 (s) | 7.1 | 12.0 | 17.9 | 21.1 | 25.9 | 30.0 | 35.3 |
+  | peak VRAM (GB) | 20.8 | 20.7 | 20.7 | 20.7 | 20.7 | 20.7 | 20.7 |
+
+- **Parallelism works and scales badly: 8× the requests buys 1.7× the throughput.** Throughput
+  plateaus at 15–17 pages/min while per-page latency climbs nearly linearly. Above 5 in flight the
+  extra pages simply wait in Ollama's queue, which is what `NUM_PARALLEL=5` means.
+- **VRAM is flat at 20.7 GB of 32 at every level. This is the load-bearing number.** The card is
+  **compute-bound, not memory-bound**, which inverts the procurement advice this file has carried
+  since 2026-09-15. A bigger card buys little; **a second card or a second box scales nearly
+  linearly. Scale out, not up.**
+- **Four in flight is the operating point**, not eight: 14.8 pages/min at 15.6 s/page against
+  16.7 at 27.2 s. The last 13% of throughput costs 74% more latency.
+- **The deadline is not a constraint for us.** The notebook's `40-page chunk` column shows only 3
+  such chunks fitting 600 s, but their code sends the local provider **7-page** chunks — ~110 s at
+  four in flight. Do not size against the 40-page column.
+- **None of this is reachable in production yet.** The notebook talks to Ollama directly and bypasses
+  `serving/app.py`, where `MAX_CONCURRENT` is still **1** — one request holds the only slot. Raising
+  it to 4 is what turns this measurement into throughput, and it is now a supported change rather
+  than the open question phase 07 treated it as.
+- **Capacity, restated:** ~17 pages/min is ~1,020 pages/hour, so ten 120-page clearing sets drain in
+  **~72 minutes** on one 5090. What is still missing is FA's batch pattern — how many sets, how
+  often, and whether they arrive together — which decides whether 72 minutes is comfortable or not.
 
 ### 2026-09-24 (we read their repo at last, and four facts here were wrong)
 - **The owner took over the webapp.** Both halves are now ours; the colleague has left. Cloned to
