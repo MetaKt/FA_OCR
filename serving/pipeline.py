@@ -19,7 +19,9 @@ sys.path[:0] = [str(ROOT / "src")]
 import arith
 import certlink
 import degeneracy
+import docdate
 import doctypes
+import gemini_reader as G
 import merge as M
 import payee
 import personlink
@@ -132,8 +134,31 @@ def rasterise(body, target_dim, deadline):
     return pages
 
 
-def _read(image, deadline, doing, seed):
+def _gemini(call, deadline, doing, *args, **kwargs):
+    """One Gemini call under the deadline, its failures sorted into this file's two kinds.
+
+    Unconfigured is terminal for the request: retrying cannot supply a key. A refusal the API will
+    repeat (bad key, unknown model, a schema it cannot take) is terminal too; a rate limit or a
+    server fault is worth the caller's retry.
+    """
+    unready = config.gemini_unready()
+    if unready:
+        raise Terminal("READER_NOT_CONFIGURED", f"gemini reader: {unready}")
+    deadline.check(doing)
+    try:
+        with _deadline_aware(deadline, doing):
+            return call(*args, api_key=config.GEMINI_API_KEY, model=config.GEMINI_MODEL,
+                        timeout=_step_timeout(deadline, doing), **kwargs)
+    except G.GeminiError as exc:
+        code = "MODEL_BUSY" if exc.status == 429 else "READER_FAILED"
+        raise (Retryable if exc.retryable else Terminal)(
+            code, f"gemini {exc.status} while {doing}: {exc.message}") from exc
+
+
+def _read(image, deadline, doing, seed, reader="local"):
     """One stage-1 call, under the deadline. Pulled out because a looped page gets read twice."""
+    if reader == "gemini":
+        return _gemini(G.transcribe, deadline, doing, image)
     deadline.check(doing)
     with _deadline_aware(deadline, doing):
         return ocr_page(image, build_prompt(figure_language="English"),
@@ -142,7 +167,7 @@ def _read(image, deadline, doing, seed):
 
 
 def extract_page(image, page_index, deadline, seed=42, page_count=None, rerender=None,
-                 category=None):
+                 category=None, reader="local"):
     """One page -> that page's bill candidates. Raises Retryable on a deadline breach.
 
     `page_count` only shapes the error message, but it is the part the caller acts on: "exceeded
@@ -154,10 +179,25 @@ def extract_page(image, page_index, deadline, seed=42, page_count=None, rerender
     `category` is the account code FA picked before uploading, straight from the request header.
     It selects extra stage-2 rules; None means the shared prompt, which is what every request
     got before 2026-09-01.
+
+    `reader` is "local" or "gemini" (src/gemini_reader.py). Either way the transcript goes through
+    the same degeneracy check here and the candidates through the same guards in `run`.
     """
     where = f"page {page_index + 1}" + (f" of {page_count}" if page_count else "")
     doing = f"reading {where}"
-    text = _read(image, deadline, doing, seed)
+    if reader == "gemini" and config.GEMINI_MODE == "one_call":
+        # Fields straight from the image, with the transcript alongside for the guards. A broken
+        # transcript is still dropped: its fields were read in the same breath.
+        text, reduced = _gemini(G.read_page, deadline, doing, image, category=category)
+        reason = degeneracy.verdict(text)
+        if reason:
+            log.warning("gemini page=%d transcript unusable (%s) -- reported bill-free",
+                        page_index, reason)
+            return [], text or ""
+        text = collapse_empty_rows(text)
+        return s2.assemble(reduced, page_index=page_index, transcript=text)["billCandidates"], text
+
+    text = _read(image, deadline, doing, seed, reader)
     reason = degeneracy.verdict(text)
 
     # Stage 1 failing produces a confident-looking answer rather than an error, so a page it came
@@ -173,7 +213,8 @@ def extract_page(image, page_index, deadline, seed=42, page_count=None, rerender
                 log.warning("stage1 page=%d retry abandoned, %.0fs left", page_index,
                             deadline.remaining)
                 break
-            retry = _read(rerender(page_index, dim), deadline, f"re-{doing} at {dim}px", seed)
+            retry = _read(rerender(page_index, dim), deadline, f"re-{doing} at {dim}px", seed,
+                          reader)
             if degeneracy.verdict(retry) is None:
                 log.info("stage1 page=%d recovered at %dpx, %d chars", page_index, dim, len(retry))
                 text, reason = retry, None
@@ -193,15 +234,23 @@ def extract_page(image, page_index, deadline, seed=42, page_count=None, rerender
 
     text = collapse_empty_rows(text)
     doing = f"extracting {where}"
-    deadline.check(doing)
-    with _deadline_aware(deadline, doing):
-        reduced = s2.extract(text, config.STAGE2_MODEL, {"think": False},
-                             timeout=_step_timeout(deadline, doing), category=category)
+    if reader == "gemini":
+        reduced = _gemini(G.extract, deadline, doing, text, category=category)
+    else:
+        deadline.check(doing)
+        with _deadline_aware(deadline, doing):
+            reduced = s2.extract(text, config.STAGE2_MODEL, {"think": False},
+                                 timeout=_step_timeout(deadline, doing), category=category)
     return s2.assemble(reduced, page_index=page_index, transcript=text)["billCandidates"], text
 
 
-def run(body, deadline, target_dim=None, seed=42, category=None):
+def run(body, deadline, target_dim=None, seed=42, category=None, reader="local",
+        reference_date=None):
     """The whole job. Returns (response, page_count).
+
+    `reader` picks who reads each page (see extract_page); everything after the reading is the
+    same for both. `reference_date` is what src/docdate.py measures a year against -- today when
+    serving; the eval harness passes the golden key's own month.
 
     Pages are read independently, then `merge.merge_pages` joins a bill that runs across a page
     break -- R4 says the model owns bill boundaries, and two candidates for one bill means two
@@ -229,7 +278,7 @@ def run(body, deadline, target_dim=None, seed=42, category=None):
     for number, image in pages:
         page_index = number - 1
         candidates, text = extract_page(image, page_index, deadline, seed, len(pages),
-                                        rerender, category)
+                                        rerender, category, reader)
         per_page.append((page_index, candidates))
         transcripts[page_index] = text
 
@@ -287,6 +336,12 @@ def run(body, deadline, target_dim=None, seed=42, category=None):
     for row in payee.apply_payee_types(merged):
         log.info("payeeType candidate=%s %s -> %s (%s)", row["candidateIndex"],
                  row["was"], row["now"], str(row["sellerName"])[:40])
+    # A year the set cannot have been spent in, with the day and month kept -- Gemini's commonest
+    # miss on the golden key. Flags as it corrects. Before arith, which reads no dates but is last
+    # by design. See src/docdate.py. Logged without the date itself (R18).
+    for row in docdate.apply(merged, reference_date):
+        log.info("documentDate candidate=%s year corrected, confidence capped",
+                 row["candidateIndex"])
     # Last, on the final numbers: a bill's own arithmetic is redundant, so an OCR digit error
     # usually breaks an equation instead of hiding. This only lowers confidence on the fields
     # caught in a failing equation -- it never rewrites a number, because a failing equation says
@@ -299,7 +354,7 @@ def run(body, deadline, target_dim=None, seed=42, category=None):
     return {"billCandidates": merged}, len(pages)
 
 
-def run_validated(body, deadline, target_dim=None, category=None):
+def run_validated(body, deadline, target_dim=None, category=None, reader="local"):
     """`run`, but never returns a body we have not validated against their schema.
 
     Constrained decoding makes invalid output rare, not impossible -- the grammar cannot enforce
@@ -308,7 +363,8 @@ def run_validated(body, deadline, target_dim=None, category=None):
     an invalid body costs them the entire chunk, so a slow 500 beats a fast lie.
     """
     for attempt, seed in enumerate((42, 1337)):
-        response, n_pages = run(body, deadline, target_dim, seed=seed, category=category)
+        response, n_pages = run(body, deadline, target_dim, seed=seed, category=category,
+                                reader=reader)
         ok, err = s2.validate(response)
         if ok:
             return response, n_pages, attempt

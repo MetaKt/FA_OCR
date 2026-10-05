@@ -82,6 +82,11 @@ async def _startup():
     log.info("ready backend=%s stage1=%s stage2=%s max_concurrent=%d deadline=%ds",
              config.MODEL_BACKEND, config.STAGE1_MODEL, config.STAGE2_MODEL,
              config.MAX_CONCURRENT, config.INFERENCE_DEADLINE_S)
+    # Said at boot rather than discovered on the first Gemini request. Never the key itself.
+    unready = config.gemini_unready()
+    log.info("reader default=%s gemini=%s", config.READER,
+             f"ready model={config.GEMINI_MODEL} mode={config.GEMINI_MODE} "
+             f"policy={config.GEMINI_DATA_POLICY}" if unready is None else f"off ({unready})")
     # A fingerprint, never the token. Two terminals disagreeing about AUTH_TOKEN presents as
     # "every authenticated request 401s while the bad-token check passes", which is hard to tell
     # from a broken endpoint. Comparing eight hex characters settles it in seconds, and a
@@ -169,6 +174,26 @@ def _category_headers(category):
             "X-Category-Rule": ",".join(fired) if fired else "no-effect"}
 
 
+def _reader(request):
+    """Who reads the pages: the x-reader header (the webapp's admin switch), else config.READER.
+
+    Returns None for a value we do not know, which is refused: a typo must not quietly send a
+    clearing set somewhere other than where the switch says.
+    """
+    value = (request.headers.get("x-reader") or "").strip().lower() or config.READER
+    return value if value in config.READERS else None
+
+
+def _model_headers(reader):
+    """X-Model-Name / X-Model-Version for the reader that actually ran."""
+    if reader == "gemini":
+        return {"X-Model-Name": f"{config.GEMINI_MODEL}:{config.GEMINI_MODE}",
+                "X-Model-Version": "gemini-api"}
+    return {"X-Model-Name": f"{config.STAGE1_MODEL}+{config.STAGE2_MODEL}",
+            "X-Model-Version": f"{_model_versions.get(config.STAGE1_MODEL, 'unknown')}+"
+                               f"{_model_versions.get(config.STAGE2_MODEL, 'unknown')}"}
+
+
 @app.post("/v1/extract")
 async def extract(request: Request):
     request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
@@ -178,6 +203,11 @@ async def extract(request: Request):
     if not _authorised(request):
         log.warning("id=%s 401 unauthorised", request_id)
         return _fail(401, "UNAUTHORISED", "missing or invalid bearer token", False, request_id)
+
+    reader = _reader(request)
+    if reader is None:
+        return _fail(400, "UNKNOWN_READER",
+                     f"x-reader must be one of {', '.join(config.READERS)}", False, request_id)
 
     content_type = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
     if content_type and content_type not in ACCEPTED:
@@ -203,7 +233,7 @@ async def extract(request: Request):
             # The pipeline is blocking (sync httpx into Ollama). Off the event loop, or /health
             # stops answering for the whole of a four-minute extraction.
             response, n_pages, retries = await asyncio.to_thread(
-                pipeline.run_validated, body, deadline, None, category)
+                pipeline.run_validated, body, deadline, None, category, reader)
         except Terminal as exc:
             log.info("id=%s 400 %s bytes=%d", request_id, exc.code, len(body))
             return _fail(400, exc.code, exc.message, False, request_id)
@@ -221,17 +251,16 @@ async def extract(request: Request):
             return _fail(500, "INTERNAL_ERROR", type(exc).__name__, True, request_id)
 
     elapsed_ms = int((time.perf_counter() - started) * 1000)
-    log.info("id=%s 200 bytes=%d pages=%d bills=%d retries=%d ms=%d category=%s",
+    log.info("id=%s 200 bytes=%d pages=%d bills=%d retries=%d ms=%d category=%s reader=%s",
              request_id, len(body), n_pages, len(response["billCandidates"]), retries, elapsed_ms,
-             category or "-")
+             category or "-", reader)
 
     # Metadata goes in headers, never in the body: their validator is strict at the root, so an
     # extra key there would fail the whole chunk. D2 wants the model recorded per extraction.
     return JSONResponse(content=response, headers={
         "X-Request-Id": request_id,
-        "X-Model-Name": f"{config.STAGE1_MODEL}+{config.STAGE2_MODEL}",
-        "X-Model-Version": f"{_model_versions.get(config.STAGE1_MODEL, 'unknown')}+"
-                           f"{_model_versions.get(config.STAGE2_MODEL, 'unknown')}",
+        **_model_headers(reader),
+        "X-Reader": reader,
         "X-Processing-Ms": str(elapsed_ms),
         "X-Page-Count": str(n_pages),
         **_category_headers(category),

@@ -144,6 +144,55 @@ def run_cases(golden=None, target_dim=DEFAULT_TARGET_DIM, reuse_transcripts=True
     return responses
 
 
+def _case_bytes(case):
+    """The one page a golden case grades, as the bytes a request would carry. In memory (R18)."""
+    path = ROOT / case["source"]
+    if path.suffix.lower() != ".pdf":
+        return path.read_bytes()
+    import io
+    import pypdfium2 as pdfium
+    source, single = pdfium.PdfDocument(str(path)), pdfium.PdfDocument.new()
+    try:
+        single.import_pages(source, [case.get("page", 1) - 1])
+        buffer = io.BytesIO()
+        single.save(buffer)
+        return buffer.getvalue()
+    finally:
+        single.close()
+        source.close()
+
+
+def run_served(golden=None, reader="local", reference_date=None, workers=1):
+    """Every case through serving/pipeline.run -- the served path, every guard included.
+
+    `run_cases` above stops at stage 2 and `assemble`, so it never saw slips, payee, doctypes or
+    docdate. This is what a request to the server actually gets, which is the only fair way to put
+    two readers side by side. `reference_date` pins src/docdate.py to the golden key's month, so the
+    score does not drift with the calendar. Gemini cases can run `workers` at a time; the local
+    models share one GPU, so leave that at 1 for them.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    sys.path.insert(0, str(ROOT / "serving"))
+    import pipeline
+
+    golden = golden or load_golden()
+
+    def one(case):
+        started = time.perf_counter()
+        try:
+            response, _ = pipeline.run(_case_bytes(case), pipeline.Deadline(900), reader=reader,
+                                       reference_date=reference_date)
+            status = f"{len(response['billCandidates'])} bill(s)"
+        except (pipeline.Terminal, pipeline.Retryable) as exc:
+            # The message is ours or the API's -- a status and a reason, never page content.
+            response, status = None, f"FAILED {exc.code}: {exc.message[:160]}"
+        print(f"{case['caseId']:<16} {reader:<7} {time.perf_counter() - started:6.1f}s  {status}")
+        return case["caseId"], response
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return dict(pool.map(one, golden["cases"]))
+
+
 # --------------------------------------------------------------------------- adapter to their scorer
 
 def _as_string(field, value):

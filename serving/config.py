@@ -29,6 +29,41 @@ STAGE2_MODEL = os.environ.get("STAGE2_MODEL", "qwen3:4b")
 MODEL_BACKEND = os.environ.get("MODEL_BACKEND", "ollama")
 MODEL_BASE_URL = os.environ.get("MODEL_BASE_URL", "http://localhost:11434")
 
+# --- reader -----------------------------------------------------------------------------------
+# Who reads the page: the local models above, or Gemini through src/gemini_reader.py. Every check
+# in serving/pipeline.py runs on either answer -- that is why Gemini is called from here and not
+# from the webapp. A request names its reader in the `x-reader` header (the webapp's admin switch
+# sends it); this is only the default for a request that names none.
+READERS = ("local", "gemini")
+READER = os.environ.get("READER", "local").strip().lower() or "local"
+
+# The same three variables the webapp reads, so one .env feeds both (scripts/start-local.ps1 in
+# the webapp hands them over). GEMINI_MODEL defaults to the model measured on 2026-10-05.
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip() or "gemini-3.8-flash"
+# A declaration, not enforcement, exactly as on the webapp's side: no code can tell from a key
+# whether Google trains on what it is sent -- that is decided by whether the key's Cloud project has
+# active billing. Unset means no page is sent, rather than finding out after the first ID card.
+GEMINI_DATA_POLICY = os.environ.get("GEMINI_DATA_POLICY", "").strip()
+GEMINI_DATA_POLICIES = ("no_training", "training_accepted_test_only")
+# `one_call` (fields from the image with the transcript alongside) or `two_step` (transcribe, then
+# extract -- the local pipeline's shape). See src/gemini_reader.py. Chosen by measurement on the
+# golden key through this server, 2026-10-05: one_call 86.6%, two_step 77.2% -- and two_step's plain
+# transcription tripped Google's recitation filter on 3 of 34 pages, which one_call never did.
+GEMINI_MODES = ("one_call", "two_step")
+GEMINI_MODE = os.environ.get("GEMINI_MODE", "one_call").strip().lower() or "one_call"
+
+
+def gemini_unready():
+    """Why Gemini cannot be used right now, or None when it can. Never names the key."""
+    if not GEMINI_API_KEY:
+        return "GEMINI_API_KEY is not set"
+    if GEMINI_DATA_POLICY not in GEMINI_DATA_POLICIES:
+        return f"GEMINI_DATA_POLICY must be one of {', '.join(GEMINI_DATA_POLICIES)}"
+    if GEMINI_MODE not in GEMINI_MODES:
+        return f"GEMINI_MODE must be one of {', '.join(GEMINI_MODES)}"
+    return None
+
 # --- their contract ---------------------------------------------------------------------------
 # `$env:CONTRACT_SCHEMA` -- the path to their bill-extraction.schema.json -- is the one knob that
 # is deliberately NOT here. It is read by `src/stage2_extract.CONTRACT_SCHEMA`, because

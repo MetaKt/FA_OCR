@@ -275,13 +275,24 @@ def category_prompt(category, rules=None):
 
 # Labels that introduce a document number. เล่มที่ / BOOK NO. are deliberately absent: they
 # introduce the book number, which is a separate field.
+#
+# เลขที่เอกสาร, เลขที่ใบเสร็จ and the numero sign № were added 2026-10-05: each was printed before the right
+# number on a golden page and each is unambiguously a document-number label.
 _DOC_NUMBER_LABEL = re.compile(
-    r"(เลขที่ใบกำกับภาษี|เลขที่ใบกำกับ|เลขที่|Receipt\s+Running\s+No|BILL\s+NO|No|NO|#)"
+    r"(เลขที่ใบกำกับภาษี|เลขที่ใบกำกับ|เลขที่ใบเสร็จ(?:รับเงิน)?|เลขที่เอกสาร|เลขที่"
+    r"|Receipt\s+Running\s+No|BILL\s+NO|No|NO|#|№)"
     r"[\s:.]*$", re.I)
 # ...unless the nearest label is the book's. "เล่มที่ BOOK NO. 08 เลขที่ BILL NO. 009" puts a
 # bare NO. directly before the book number too, so the two are told apart by which came last.
 _BOOK_LABEL = re.compile(r"(เล่มที่|BOOK\s*NO)[\s:.]*$", re.I)
 _LABEL_WINDOW = 60
+# A table puts the label in the cell before the value -- `<td>เลขที่</td>\n<td>INV-1</td>`, or
+# `| เลขที่ | INV-1 |` in Markdown -- and Markdown bolds it: `**เลขที่ :** INV-1`. Tags, pipes and
+# asterisks are layout, not words, so they are blanked before the label is looked for. Found
+# 2026-10-05 on Gemini's transcripts, which lay a receipt's header out as a table or in bold far
+# more often than Typhoon does: the right number, read and on the page, was being thrown away on
+# 11 of 34 golden pages.
+_LAYOUT = re.compile(r"<[^>]*>|[|*]")
 
 
 def clean_document_number(value, transcript=None):
@@ -309,7 +320,7 @@ def clean_document_number(value, transcript=None):
         # against, so it is kept: this guard exists to reject unlabelled numbers, not OCR noise.
         return text
     for m in re.finditer(re.escape(text), transcript):
-        before = transcript[max(0, m.start() - _LABEL_WINDOW):m.start()]
+        before = _LAYOUT.sub(" ", transcript[max(0, m.start() - _LABEL_WINDOW):m.start()])
         if _DOC_NUMBER_LABEL.search(before) and not _BOOK_LABEL.search(before):
             return text
     return None

@@ -75,6 +75,13 @@ PDF bytes
 Both models run on **local Ollama** (`/api/chat`, native API — *not* `/v1`; `repeat_penalty`,
 `num_ctx` and `seed` exist only on the native one and are silently dropped by `/v1`).
 
+**Or Gemini reads instead, behind the same checks** (since 2026-10-05). A request with `x-reader: gemini`
+— sent by the webapp's admin switch "Gemini + ตัวตรวจของเรา" — has `src/gemini_reader.py` read each page
+(`GEMINI_MODE=one_call`: fields from the image, transcript alongside), and every step after stage 1/2
+above runs on its answer unchanged. Key, model and data-policy declaration are the webapp's `GEMINI_*`
+lines, handed to this server by the webapp's `start-local.ps1`; without them a Gemini request is refused
+before anything is sent.
+
 ### Files
 
 | File | Owns |
@@ -91,11 +98,13 @@ Both models run on **local Ollama** (`/api/chat`, native API — *not* `/v1`; `r
 | `src/tolls.py` | expressway tickets — parse, drop photocopies, sum a trip into one row |
 | `src/doctypes.py` | printed heading -> `evidence[].role` (receipt / tax_invoice / cash_bill) |
 | `src/payee.py` | `payeeType` — company / individual (ภ.ง.ด.53 vs ภ.ง.ด.3), from sellerName + sellerTaxId |
+| `src/docdate.py` | a `documentDate` year the set cannot have — day and month kept, confidence capped at 0.45 |
+| `src/gemini_reader.py` | Gemini as the reader (REST, no SDK); nothing after the reading lives here |
 | `serving/app.py` | HTTP, auth, concurrency, error taxonomy |
 | `serving/pipeline.py` | the orchestration above; the only place stages are wired |
 | `serving/config.py` | every knob, all from env; nothing else reads `os.environ` |
 | `data/category_rules.json` | per-category prompt additions, keyed by account code |
-| `eval/test_*.py` | 438 CPU-only checks — no GPU, no server |
+| `eval/test_*.py` | 491 CPU-only checks — no GPU, no server, no network |
 
 ### Two schemas, do not conflate
 
@@ -125,7 +134,7 @@ just that field.
 ## Running it
 
 ```bash
-for t in tolls payee doctypes slips personlink category arith degeneracy retry regions merge certlink; do .venv/Scripts/python.exe eval/test_$t.py; done
+for t in tolls payee doctypes slips personlink category arith degeneracy retry regions merge certlink docdate reader docnumber; do .venv/Scripts/python.exe eval/test_$t.py; done
 ```
 
 ```powershell
@@ -327,6 +336,64 @@ and how often FA runs a batch, not chunk size.
 ## Changelog
 
 Newest first. **Add an entry whenever behaviour changes.**
+
+### 2026-10-05 (later — Gemini reads behind our checks: 88.4% on the golden key)
+- **Owner's decision: Gemini goes through this server, not around it.** `x-reader: gemini` (sent by the
+  webapp's new admin choice "Gemini + ตัวตรวจของเรา", provider `gemini_checked`) has
+  `src/gemini_reader.py` read each page; merge, certlink, personlink, slips, tolls, regions, doctypes,
+  payee, docdate and arith then run on its answer exactly as on Typhoon+qwen's. Only the page image and
+  our own prompt leave the machine. `READER` defaults to `local`; an unknown `x-reader` is a 400; Gemini
+  without a key or a `GEMINI_DATA_POLICY` declaration is refused before anything is sent.
+- **Measured through `serving/pipeline.run` on all 34 golden pages** (`eval/harness.run_served`, new —
+  `run_cases` stops at `assemble` and never saw slips/payee/doctypes/docdate), reference date pinned to
+  2026-07-31: **`one_call` 88.4% (573/648)**, every page one bill. `two_step` scored 77.2%, and its plain
+  transcription tripped Google's RECITATION filter on 3 of 34 pages — intermittently, the same pages
+  read fine when asked again. `GEMINI_MODE` defaults to `one_call`; RECITATION is now retried.
+- **Three things were found on the way, two of them ours:**
+  1. With our stage-2 prompt Gemini put a page's single total only in `clearingAmount` (originalTotal
+     68%). One sentence in the one-call prompt — the webapp's own rule 9h — took it to 94%. Gemini-only;
+     the local prompt is untouched.
+  2. **`clean_document_number` was throwing away correct numbers** whose label sat in the previous table
+     cell, in Markdown bold, or was `เลขที่เอกสาร` / `เลขที่ใบเสร็จ` / `№`. It now ignores tags, pipes and
+     asterisks and knows those labels: originalDocumentNumber 61% → 82%. **This touches the local path**,
+     so it was A/B'd on one set of qwen answers over the cached golden transcripts, old rule against new:
+     24 unchanged, **3 gained, 0 lost**, 1 blank became a wrong number (clr-p036, a reference number the
+     model picked; the scorer counted the blank wrong too).
+  The local models through the served path, docdate live and the old number rule: **76.4%** — the same as
+  the 76.7% on record, so docdate costs local nothing; with the number fix, ~76.9% by the A/B above.
+  3. `src/docdate.py` (new): a year the set cannot have, day and month kept, confidence capped at 0.45 —
+     documentDate 100% on Gemini (51.5% direct).
+- **Still below Gemini-direct, and why:** payeeType 72% — the golden key calls the 5-bill shops `company`
+  where our stage-2 prompt says an unregistered ร้าน is `individual`; a policy question, not a read error.
+  amountBeforeVat 53% — both prompts say null when no subtotal is printed and the key expects one.
+- Gemini is not deterministic (no temperature any more): three runs of the same mode moved by 1–2 points
+  with the fixes landing between them. Treat 87–88% as the figure.
+- 491 checks (+19 docdate, +22 reader, +12 docnumber). Webapp: provider `gemini_checked`, `x-reader`
+  header, three-way admin switch, `start-local.ps1` hands `GEMINI_*` to the model server through the
+  process environment (never a command line); 1,726 tests pass.
+
+### 2026-10-05 (Gemini 3.8 Flash measured on the golden key — 81.5% against local 76.7%)
+- **Owner approved sending the 34 golden pages to Google** (`GEMINI_DATA_POLICY=no_training`; whether the
+  key's project has active billing — which is what actually stops training — is unverified). Read one page
+  per request through the webapp's own `extractChunkBills`, category context `5211100` as its predict
+  script sends, scored by their `scoreExtraction.ts` via `eval/harness.py`'s unchanged adapter. Raw
+  responses in `eval/results-gemini/` (gitignored, like `eval/results/`). Local baseline re-scored the same
+  day from `eval/results/prediction.json`: 76.7% (497/648), as on record.
+- **Gemini 81.5% (528/648)**, one candidate on all 34 pages, median 19.6 s/page at 4 in flight. Far better
+  on sellerName 65 vs 27, sellerAddress 76 vs 18, originalDocumentNumber 93 vs 54, documentBookNumber 95 vs
+  71, clearingAmount 96 vs 74, vat 100 vs 77. Handwritten 70.6 vs 74.3 and cash_bill 68.1 vs 74.4 — worse.
+- **77 of its 120 misses are four systematic patterns, all guard-shaped:** documentDate has the right day and
+  month and a wrong year (2019–2024 for 2026) on 15 of 16 misses — a two-digit พ.ศ. read as something else;
+  amountBeforeVat is null wherever the page prints no pre-VAT figure (16), because its prompt says never
+  compute; payeeType null on 9 (its prompt says leave null; our `payee.py` decides these); buyer name/address
+  copied as abbreviated (`บ.ทีม`, `ถ.`, `กรุงเทพฯ`) on 36 — and the buyer is always TEAM.
+- Its confidence is not predictive: the 0.80–0.95 band is 42% right, below the <0.50 band's 79%.
+- `temperature: 0` removed from both Gemini calls — 3.8 Flash lists it as a deprecated parameter to strip.
+  `GEMINI_MODEL=gemini-3.8-flash` set in the webapp's `.env` (GA 2026-09-02). The webapp's code default
+  stays `gemini-3.6-flash`, which does exist — it was measured on 2026-08-21 (`billExtractionSchema.test`).
+- **Caveat:** single clean pages, one bill each. Production sends 20-page chunks, and none of slips /
+  personlink / tolls / certlink / doctypes run on the Gemini path, so a real set will differ by more than
+  this score shows.
 
 ### 2026-10-04 (webapp: exceptions, file removal, return note, reader switch — owner's four decisions)
 - **A signed exception now stands while its rule keeps asking.** It used to be tied to the bill version,
