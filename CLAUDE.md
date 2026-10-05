@@ -195,10 +195,10 @@ check `Get-NetIPAddress` before killing processes.
    only thing standing between that measurement and real throughput, and **ask FA how often a batch
    is run and how many sets arrive together** — the last number the server spec needs. Sizing is
    now a question of *how many* GPUs, not how big: the card is compute-bound at 20.7 GB of 32.
-2. **Run migration `0035`** on the webapp database (`npm run db:migrate`) — written 2026-09-24,
-   not yet applied.
-3. **Correct `handover/README.md`**: it promises we normalise `5-122-100`, and their code now drops
-   any non-digit category id instead of sending it.
+2. ~~Run migrations `0035` and `0036`~~ — **applied to the live DB 2026-09-29** with the owner's
+   approval; a dry run afterwards reports nothing pending.
+3. **Correct `handover/README.md`**: it promises we normalise `5-122-100`. Since 2026-09-29 the
+   webapp sends the category's `account_code` instead (see Changelog), so that promise is moot too.
 4. Confirm the three toll defaults with FA (below); each is one constant in `src/tolls.py`
 
 ---
@@ -230,10 +230,12 @@ Settled as of 2026-09-01, corrected 2026-09-24 against the code rather than thei
 
 - **`x-category-id`** is **digits only, whole string** (`/^[0-9]{1,64}$/` in
   `localVisionProvider.ts`). A value that fails it is **dropped entirely** and logged
-  `LOCAL_VISION_CATEGORY_ID_NOT_NUMERIC`, not repaired. This is fine — every id in their catalogue
-  is digits (59/59) and every key in `data/category_rules.json` is digits (85/85) — but
-  `handover/README.md` still promises we normalise `5-122-100`, which their code no longer sends.
-  An absent header still means the shared prompt.
+  `LOCAL_VISION_CATEGORY_ID_NOT_NUMERIC`, not repaired. **The "this is fine" that stood here was
+  wrong** — it was checked against the CSV in `docs/categories/`, not the live DB. On the live
+  catalogue the **project** ids are `P-5274100` (33/33); only admin ids are bare. So the header was
+  dropped on **every project upload** until 2026-09-29, when the webapp began sending the
+  category's stored `account_code` instead (commit `6ade86d`). Keys in `data/category_rules.json`
+  are digits (85/85) and match account codes. An absent header still means the shared prompt.
 - **`confidence`**: their review UI already thresholds at **`< 0.5`**, so our `0.3` on an
   arithmetically suspect field flags immediately. No UI work needed on their side.
 - **`evidence[].role`**: safe to release **one role at a time**. Settled 2026-09-02: **keep
@@ -325,6 +327,117 @@ and how often FA runs a batch, not chunk size.
 ## Changelog
 
 Newest first. **Add an entry whenever behaviour changes.**
+
+### 2026-10-04 (webapp: exceptions, file removal, return note, reader switch — owner's four decisions)
+- **A signed exception now stands while its rule keeps asking.** It used to be tied to the bill version,
+  so any edit voided it — bill 0002's R-SLIP-001 was signed **6 times**. The open page did not know, so
+  ยืนยัน failed with "โปรดโหลดหน้าใหม่": that was the "manual refresh" complaint. Edits now re-check the
+  bill **inside the save** (was queued), and the review screen re-reads itself after save/sign/confirm.
+- **R-RATIO-120 is judged against the set total, live.** It was evaluated per bill at each bill's last
+  check, so which bills "carried" it was arbitrary ("มีผลกับบิล 1 ใบ"). An answer records the total it
+  approved (`exceptions.approved_total_satang`) and is asked again only if the set grows past it.
+- **Export no longer refuses an approved overspend.** `OVERSPEND_NEEDS_APPROVAL` ignored the signed
+  R-RATIO-120, so any set over 120% could be approved and then never exported. job-2 (146.7%) was one.
+- **Approval evidence must be an approval document** (role เอกสารอนุมัติ/อื่น ๆ) in the set, enforced in
+  the service. Every exception signed in testing pointed at the bill's own PDF. The per-bill checkbox bug
+  (all pages of one PDF ticking together) was the same root: options keyed by file, listed by page.
+  Approvals can be attached from inside both forms; signed answers are shown back afterwards.
+- **Named approvers removed** from R-SLIP-001: new `docs/rules/2026-10-04-baseline-rules.csv`
+  (one line differs), published locally superseding 2026-09-06 (retired, not deleted).
+- **สถานะการอ่าน: นำไฟล์ออก** (`processing.remove`) voids the file's bills, detaches pages it added to
+  other bills, stops its reading, and clears the `PROCESSING_FAILED` blocker that used to hold a set
+  forever. Soft — `source_files.removed_*`. The five per-page "actions" there were plain text; replaced
+  with real สั่งอ่านใหม่ / นำไฟล์ออก.
+- **Finance's return note reaches the preparer** (banner on ป.3 and สรุป, note on the list row). It had
+  only ever been written to `audit_events`.
+- **Local ↔ Gemini is an admin switch** (`/admin/reader`, `app_settings.aiProvider`), read every tick, no
+  restart; `AI_PROVIDER` stays the default. Gemini still needs `GEMINI_API_KEY` + `GEMINI_DATA_POLICY`
+  in `apps/web/.env` — **not set yet**. Gemini bypasses every guard on our model side.
+- Migration `0038` applied to the **local** DB. `TableRepository.insert` no longer reads the whole table
+  before each row (rule_results was scanned once per rule per check).
+- R-RATIO-120 answers written before `set_level` existed no longer count, on screen or in the workbook,
+  so job-2 must sign its 120% approval once more, this time with an approval file.
+- Webapp: **1,705 tests pass** (was 1,683), typecheck clean. Not committed; branch `claude/workflow-cleanup`.
+- **2026-10-05 follow-up:** the approval forms' upload offered the full role list, so a file could be
+  filed as สลิปโอนเงิน and then refused as the approval ("ไฟล์หลักฐานต้องเป็นเอกสารอนุมัติ…"). Both forms
+  now attach as เอกสารอนุมัติ with no choice (`AttachEvidencePanel.fixedRole`), and send only ticked
+  files the list still offers.
+- **2026-10-05:** finance's "อ่านเหตุผล" was plain text and its preview pane showed no reason. It now
+  links to `?bill=…#open-bill`, and the pane lists the bill's signed answers (reason, approver, file,
+  who/when), and a link to the set's 120% approval (`#set-exceptions`). Approver and reason sit on
+  two labelled lines (`ผู้อนุมัติ:` / `เหตุผล:`) — run together, a reason of "-" was unreadable. (The
+  120% approval was briefly printed inline in the pane too; owner asked for it undone.)
+- **2026-10-05:** the four set-level actions — ส่งชุดเคลียร์ให้การเงิน, ส่งกลับผู้จัดทำ, อนุมัติ, สร้างไฟล์ส่งออก —
+  updated only their own box, so the status and the next step (e.g. the export panel after approval)
+  needed F5. Each now calls `router.refresh()` on success. `e2e/finance-review.spec.ts` asserts the
+  refreshed page state instead of the vanished boxes' messages; **e2e not run** (it writes to the DB).
+- **2026-10-05:** the evidence PDF printed one page per `bill_evidence` row, and a page carries a row per
+  role (`primary` + `cash_bill`, or `primary` + `receipt` + `tax_invoice`) — job-2's book had 23 evidence
+  pages for 14. `evidencePdf.ts` now prints each (file, page) once per bill, the rule the ตรวจบิล viewer
+  already used; rebuilt in memory from job-2: 14. And `registerFile` refuses the same content (sha256)
+  attached to the same bill twice, counting files not yet filed (`ALREADY_ATTACHED_TO_BILL`, shown as
+  "ไฟล์นี้แนบกับบิลนี้แล้ว"). The double slip already on job-2 bill 0002 was left for the owner to remove.
+  Webapp after all 2026-10-05 changes: **1,713 tests pass**, typecheck clean, still uncommitted. Answers signed before 2026-10-04
+  still show the bill's own PDF as their "evidence" — they stand, and finance can now see that.
+- **Open for FA:** R-SLIP-001 fires on every บิลเงินสด — does a cash purchase paid at the counter need a
+  transfer slip? The policy text groups ร้านค้า/บุคคลธรรมดา with "+ หลักฐานการโอนเงิน".
+
+### 2026-10-02 (webapp: the review flow stops dead-ending)
+- After an upload the page goes to สถานะการอ่าน; failures say why in Thai with อัปโหลดใหม่ / นำออก
+  (`4bd675a`). สถานะการอ่าน's header now refreshes while files are read (`1db5cb6`).
+- **"ยอดไม่ตรง" asks "ยอดที่จ่ายจริงคือเท่าไร?"** (`0bfa778`): the calculated (4) with the amount withheld,
+  or "ไม่ได้หักภาษี ณ ที่จ่าย" when the gap is exactly (3). No skip and no exception, on purpose: send and
+  export test the same equation. The real case was a receipt's gross in (4) with 3% WHT read — the
+  model's `clearingAmount` equalled `originalTotal`, the ใบรับเงิน-vs-receipt ambiguity noted in
+  Domain facts. Whether WHT was actually withheld is the preparer's to say; the form now asks.
+
+### 2026-09-30 (the webapp moves off Supabase onto this laptop)
+- **Owner's decision: develop fully local now; deploy later to the company server**, which can be
+  reached from outside; whether the frontend goes on Vercel waits on the owner confirming that bill
+  data rendered on Vercel is acceptable. No real users exist yet, so the local database starts clean.
+- **Why now:** from the office network the Supabase pooler's ports 5432 and 6543 time out on every
+  address while HTTPS to the same project answers — every page crashed with *Connection terminated
+  due to connection timeout*. Not idle time; the network.
+- Webapp `31ab0f0`: `STORAGE_MODE=local` puts files under `LOCAL_STORAGE_ROOT`, uploads go to a
+  same-origin HMAC-signed `/api/storage/object`, `/api/files` answers with the bytes. PostgreSQL 17
+  (the test suite's PGlite is 17.5). `npm run db:create`, `db:migrate`, `bootstrap`, then
+  `npm run start:local` starts Ollama, **this repo's model server**, the web app and the queue worker.
+  Steps: `team-adv-clear/docs/operations/local-setup.md`.
+- **The P06690 set with real ID cards still sits in Supabase (Singapore).** Delete it once local runs.
+- **Local runs, verified end to end the same day** on the 5-bill บิลเงินสด sample: upload → worker →
+  this model server (5 bills, ~4 min) → rules → exceptions → confirm → send → finance approve →
+  export → download, every file on disk. Test accounts `meta22888@` (preparer), `+finance@`, `+admin@`.
+- **Export had never worked through the Next server** (webapp `0a37485`): Turbopack rewrote the Thai
+  font's `require.resolve` into a virtual `[project]/…` id; the unit tests passed only because they run
+  without Turbopack. Probably broken on Vercel too — unverified.
+- **R-BUYER-001 fails bills correctly addressed to TEAM** when the model puts สำนักงานใหญ่ in
+  `buyerBranch` rather than the name: the stored identity's name ends in สำนักงานใหญ่. Owner's call: no
+  migration; the preparer adds it to the name.
+- **Money owed back now holds approval until its slip is attached** (webapp `6d64d41`, owner's option B):
+  the slip may come before or after sending; finance cannot approve without it. **Open question for
+  FA:** policy says the balance goes back "ภายในวันทำการถัดไป" — after what (clearing, sending,
+  approval)? The answer may move this to a send-time requirement. Migration `0037` is applied to the
+  **local** database only; Supabase never got it.
+
+### 2026-09-29 (webapp workflow cleanup — and the category header was never arriving)
+- **`x-category-id` never reached the model for a project upload.** The live catalogue's project ids
+  are `P-5274100`; the provider sends only an all-digit value, so every project read went out with
+  no header — `category_rules.json` and toll summing never fired from the webapp. The "59/59 digits"
+  check had been run against the CSV, not the database. Fixed in the webapp (`6ade86d`): the queued
+  read now carries the category's `account_code`. Live on the local dev server (inline worker);
+  **Vercel is not redeployed**. Any accuracy measured *through the webapp* before this was measured
+  without category rules.
+- Webapp, branch `claude/workflow-cleanup` (commit `315fbde`), owner-approved: steps in work order,
+  one `ตรวจบิล` entry that opens the first unconfirmed bill, set-wide next/previous, header facts
+  edited once on the ป.3, **R-RATIO-120 answered once per set**, the summary's bulk permanent delete
+  removed, bill review as a 50/50 two-pane (form 350 → 688 px at 1440). 1648 unit tests pass.
+- **Model-side guards (plan step 4) measured on the 34 golden predictions, not built:** seller read
+  as TEAM — 1 case, and name similarity cannot separate it (two genuine sellers score 0.57–0.58
+  against TEAM's name, the bad one 0.54); a printed label as a value (`BOOK NO.`) — 0 cases on the
+  golden key, 2 seen only in the webapp's own run; an impossible date (2029) — 1 case. At most 1–2
+  fields of 648, inside the churn. Waiting on the owner.
+- The webapp's `.env` points at the **production** Supabase, and Playwright's own dev server reads
+  it too — so the E2E suite would write into live data. It was not run.
 
 ### 2026-09-25 (the 5090 concurrency question, answered — and it is compute, not VRAM)
 - **The 2026-09-18 flat result was the config, exactly as suspected.** With `OLLAMA_NUM_PARALLEL=5`
