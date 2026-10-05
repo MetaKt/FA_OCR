@@ -379,6 +379,18 @@ Newest first. **Add an entry whenever behaviour changes.**
   "ไฟล์นี้แนบกับบิลนี้แล้ว"). The double slip already on job-2 bill 0002 was left for the owner to remove.
   Webapp after all 2026-10-05 changes: **1,713 tests pass**, typecheck clean, still uncommitted. Answers signed before 2026-10-04
   still show the bill's own PDF as their "evidence" — they stand, and finance can now see that.
+- **2026-10-05: ค่าน้ำมัน prints as 3.7.1 / 3.7.2** (owner's four answers: split by *claimed* VAT, project
+  form only, vehicle type stays optional, screens too). 3.7 stays as a heading with no money; 3.7.1
+  `ค่าน้ำมัน (ใช้ภาษีซื้อได้)` takes bills whose stored `vatClaimable` is true, 3.7.2 `(ไม่ใช้ภาษีซื้อ)` the rest —
+  including a passenger car's receipt that prints VAT, and any bill whose ประเภทยานพาหนะ was left blank.
+  One rule (`P3_SPLIT_LINES` in `packages/domain/src/p3Form.ts`) feeds the ใบสรุป and ใบรายละเอียด sheets, the
+  PDF's printed forms, the ป.3 page and สรุปและส่งงาน's แยกตามหมวด; reconciliation gains `lineTotals`. No
+  category added, so GL and รายงานภาษีซื้อ are unchanged. Webapp **1,724 tests pass**.
+- **Answered 2026-10-05:** job-3's "missing" exception reason was never there — all 7 bills are
+  receipts/tax invoices and pass every rule; R-SLIP-001 only fires with neither receipt nor tax invoice.
+  หัก ณ ที่จ่าย is in the export: column (3) of ใบสรุป/ใบรายละเอียด, `WHT ภงด.3`, `WHT ภงด.53`, `50 ทวิ (ร่าง)`.
+  The summary page described the workbook as "4 ชีต", made "when the set is sent"; it is 12 sheets, made by
+  finance after approval — corrected.
 - **Open for FA:** R-SLIP-001 fires on every บิลเงินสด — does a cash purchase paid at the counter need a
   transfer slip? The policy text groups ร้านค้า/บุคคลธรรมดา with "+ หลักฐานการโอนเงิน".
 
