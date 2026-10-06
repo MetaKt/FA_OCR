@@ -337,6 +337,42 @@ and how often FA runs a batch, not chunk size.
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-10-06 (webapp: opening a set — the refusal that never said why)
+- **ฝ่ายบริหาร is the Admin form** (`Template/แบบฟอร์มเคลียร์ Adv Admin.xlsx`): 6-xxx accounts, its own
+  seven groups and its own advance ceilings by grade (C-Level / DBD·SD / D / AD·SM / M), where โครงการ is
+  the ป.3 with 5-xxx and PD / PM / PC. A set's position must come from its scope's half of the table.
+- **That refusal always showed the catch-all** "เปิดชุดเคลียร์ไม่สำเร็จ กรุณาตรวจข้อมูลแล้วลองใหม่": the route
+  looked for `requesterPosition` at `path[0]`, and the contract's issue path is `["payload", …]`. Now
+  `lib/jobs/createJobRefusal.ts`, tested against the contract's real errors.
+- **A set must use its project's scope** (`PROJECT_SCOPE_MISMATCH` in `job.create`, owner's call). Nothing
+  stopped a โครงการ set inside an ฝ่ายบริหาร project before — the owner was opening one. The form shows
+  each project's scope in the dropdown and preselects it when opened from the project's own list (it ships
+  no client JS, so it cannot follow the dropdown). `projects.scope` is NOT NULL, so no legacy case.
+- Webapp 1,730 tests pass; checked in the browser.
+- **จัดการเอกสาร reworked (owner's steps 1 and 2 of 3; drag-and-drop is step 3, not built).** Four bold
+  headings and no explanation lines: หมวดค่าใช้จ่าย · จัดกลุ่มหลักฐาน + แยกออกเป็นหลายบิล · ย้ายหลักฐานไปบิลอื่น /
+  รวมกับบิลใบอื่นในชุด · ยกเลิกเอกสารที่อัปโหลดผิด. Pages are listed **once each**, with a thumbnail, the file name
+  and Thai roles, picked by checkbox — they were listed **per evidence row by raw UUID**, so one page showed
+  twice and the move could take its หน้าบิล row and leave its บิลเงินสด row behind. `evidence.move` now also
+  takes `evidenceIds` (one transaction; `evidenceId` still works). The organizer was never told when it
+  succeeded: a move now re-reads the page, a split/merge opens the bill that replaced the retired one.
+  Move/split/merge/discard had **0 uses** in all testing to date.
+- **Then the owner's own layout for the middle:** one card, **จัดกลุ่มหลักฐาน**, tick pages, two buttons —
+  **แยกหน้าที่เลือกไปบิลใหม่** and **ย้ายหลักฐานไปบิลอื่น / รวมกับบิลใบอื่นในชุด**, the second dropping down a choice
+  of bill. Some pages ticked = move (both IDs kept, no dialog); every page ticked = that whole bill, so it is
+  a **merge** (confirmed first, both IDs retired). Merge is now with one bill at a time.
+- **Then down to one cancel, reading the same selection** (owner, 2026-10-06). **ลบบิลนี้ถาวร dropped** —
+  `bill.discard` already takes the bill off every form and export, and the only thing delete added was
+  erasing the row. **ยกเลิกไฟล์ที่อัปโหลด dropped** — it is `source.discard`, which voids the file's bills but,
+  unlike **นำไฟล์ออก** on สถานะการอ่าน, leaves the file listed, does not stop a read still running and does not
+  detach the file's pages from other bills; two features for one intent, and the weaker one was here.
+  **ยกเลิกบิลนี้** is now a third button beside แยก and ย้าย/รวม, enabled only when **every** page is ticked
+  (a partial tick says so rather than sitting dead), then reason + typed Bill ID as before. `DiscardBillPanel`
+  deleted. `bill.delete` / `bill.deleteMany` / `source.discard` are left in the backend but are now
+  **unreachable from any screen** — BillsTable's bulk delete needs `deletable`, which no page passes.
+  **The audit survives a permanent delete**: `audit_events` has no foreign keys and the row is written
+  before the erase. Webapp 1,736 tests pass; checked in the browser on job-3 (nothing submitted).
+
 ### 2026-10-05 (later — Gemini reads behind our checks: 88.4% on the golden key)
 - **Owner's decision: Gemini goes through this server, not around it.** `x-reader: gemini` (sent by the
   webapp's new admin choice "Gemini + ตัวตรวจของเรา", provider `gemini_checked`) has
