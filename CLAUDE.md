@@ -337,6 +337,67 @@ and how often FA runs a batch, not chunk size.
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-10-06 (webapp: the month a set files for, and a header that can be corrected)
+- **The export's six blockers now say which one fired.** An unready set threw past `FAILURE_MESSAGES`
+  and the panel could only print "สร้างไฟล์ไม่สำเร็จ". `ADVANCE_NOT_RECORDED`, `GL_SPLIT_IMBALANCE`,
+  `OVERSPEND_NEEDS_APPROVAL`, `VAT_REPORT_MISMATCH`, `WHT_TABLE_MISMATCH` and
+  `WITHHOLDING_RETURN_UNDECIDED` are refusals with Thai wording in `dispatchAction` and `ExportPanel`.
+  Confirmed in the browser on job-3, which was failing `VAT_REPORT_MISMATCH`.
+- **Why job-3 could not be exported: รายงานภาษีซื้อ takes only bills dated in the set's month, while the
+  reconciliation counted every creditable bill.** job-3 is dated 05/10 and all eight of its bills are
+  July, so the report totalled 0 against a creditable 255.46 and nothing could resolve it. job-1 and
+  job-2 only exported because they had **zero** claimable bills. A set cleared late for earlier-month
+  receipts is ordinary, so this would have hit real sets.
+- **Owner's answer (option B of three): a bill outside the set's month is not creditable at all.**
+  One rule in `decideVatClaimable` — `OUTSIDE_VAT_PERIOD`, tested **last**, so a bill that fails on its
+  own merits still says what is wrong with the document. Everything follows from that one place:
+  validation stores `vat_creditable = 0` and moves the VAT into `cost_amount_gl`, so the GL stays
+  balanced; the report already filtered by month; the two sides now agree. **The consequence is real
+  money** — that VAT is never claimed, it becomes expense — and the owner chose it knowingly. Whether
+  Thai law lets an earlier month's invoice onto a later report is **still an open FA question**; the
+  repo's policy docs give only the filing deadline (ภายในวันที่ 15 ของเดือนถัดไป).
+  A document with no date is outside every month, which is what the report already did with it.
+- **`VatClaimReason` had never been displayed anywhere**, so the VAT would simply have vanished.
+  ตารางข้อมูลบิล now prints **ไม่เครดิต · คนละเดือน** on exactly those rows, and nothing extra elsewhere.
+- **`job.updateHeader` — the ป.3 header is editable after the set is opened** (owner's call). Every box
+  was typed once on เปิดชุดเคลียร์ or copied off a ใบเบิก and **nothing could change it afterwards**;
+  `businessDate` in particular had no control anywhere, so a set opened in the wrong month was stuck.
+  Editable: วันที่ของชุด · ชื่อชุด · ADV.No. · ID No. · สังกัด BU · ประเภทเงิน · วันที่ไป · วันที่กลับ.
+  **Deliberately not editable**: รหัสชุด (inside every Bill ID already issued), and the project and its
+  scope (they decide the chart of accounts and the advance ceiling — changing them is a different set).
+  Same hands and same lock as the advance and the position (owner or finance, `expectedVersion`,
+  refused once อนุมัติ/ออกเอกสารแล้ว), audit carries **both sides of every field that moved**, and the save
+  queues a re-check of every active bill — the month decides which VAT may be credited.
+  **Bill IDs already issued keep their month**: `…-6910-0002` stays, because handing out a running
+  number twice is worse than numbering that shows when each bill arrived. The form says so before saving.
+- **A bill edit on a locked set was discarded in silence** (owner found it, editing job-3 as finance).
+  `assertBillEditable` answers `JOB_LOCKED` on an approved set, and the route maps it to **409** — the
+  same status a version conflict uses. `BillFieldsForm` branched on the *status*, so a refusal took the
+  conflict path: it fetched the server's copy, overwrote every field typed, and called `setMessage(null)`.
+  The edit and the reason vanished with nothing on screen. It now branches on the **code** — only
+  `VERSION_CONFLICT` is a conflict — and `JOB_LOCKED`, `JOB_LOCKED_FOR_PREPARER`,
+  `JOB_NOT_IN_FINANCE_REVIEW`, `EDIT_REASON_REQUIRED`, `BILL_NOT_FOUND` and `INVALID_BILL_PATCH` each
+  say so in Thai, with what was typed left alone.
+- **The save row was three things on one flex line and they overlapped.** The reason box carried
+  `width: 100%` with 12px padding either side and no `box-sizing`, so it measured 26px wider than its
+  share and ran under the button at the row's right edge — the same defect the line-items table already
+  carries a comment about. The reason now has its own full-width row, with the message and the button
+  on a second; a refusal that says *why* needs more room than fits beside a button.
+- **Approval is no longer one-way** (owner, 2026-10-06, found while trying to move job-3). `jobUnderReview`
+  refused anything that was not `in_finance_review`, so an approved set could be neither returned nor
+  corrected: an export the readiness gate refused left it with nothing anyone could press, and a wrong
+  figure found after approval had no route back. **Finance may now ส่งกลับผู้จัดทำ an approved set** —
+  the same judgement, the same hands, the same note — which undoes the approval and its frozen snapshot.
+  The dialog says so there (เปิดชุดกลับให้ผู้จัดทำแก้ / ยกเลิกอนุมัติและส่งกลับผู้จัดทำ) because pressing it
+  costs more than one step earlier. **`exported` stays final** (`JOB_EXPORTED`): those files are out, and
+  a correction is a new set. Approving still starts only from `in_finance_review`.
+- **job-3 moved to July through the UI end to end**, no database write: return → วันที่ของชุด 31/07/2569 →
+  7 bills re-checked → ส่งชุดเคลียร์ให้การเงิน → อนุมัติ (new final R03) → **export published**, 8 bills,
+  17,250.27. The two creditable bills (112.00 + 143.46 = 255.46) are now in the set's own month, so the
+  VAT **is** claimed rather than written off, and the report and the reconciliation agree.
+- Webapp **1,729 tests pass** (+20), typecheck clean. The form was exercised in the browser on job-4:
+  date moved to July, the warning shown, saved, and both changes recorded in `audit_events`.
+
 ### 2026-10-06 (webapp: opening a set — the refusal that never said why)
 - **ฝ่ายบริหาร is the Admin form** (`Template/แบบฟอร์มเคลียร์ Adv Admin.xlsx`): 6-xxx accounts, its own
   seven groups and its own advance ceilings by grade (C-Level / DBD·SD / D / AD·SM / M), where โครงการ is
@@ -372,6 +433,21 @@ Newest first. **Add an entry whenever behaviour changes.**
   **unreachable from any screen** — BillsTable's bulk delete needs `deletable`, which no page passes.
   **The audit survives a permanent delete**: `audit_events` has no foreign keys and the row is written
   before the erase. Webapp 1,736 tests pass; checked in the browser on job-3 (nothing submitted).
+- **Then those three were removed properly** (owner, 2026-10-06): `bill.delete`, `bill.deleteMany` and
+  `source.discard` are gone from the contracts, the registry, `MUTATION_ROLES`, `BROWSER_ACTIONS`, the
+  dispatcher, `duplicateService` (with its `erase()` helper) and `BillsTable`, which loses the `deletable`
+  mode nothing passed. `bill.discard` — the one cancel — stays. **No migration and no data touched**: these
+  only ever deleted on request.
+- **`gemini` (Gemini ตรง) removed as well.** Both readers now go through our model server, so the webapp
+  never calls Google itself: `AI_PROVIDERS` is `["local", "gemini_checked"]`, the switch has two cards, and
+  `extractorFrom` plus the `extractor` dep are gone from the queue. **`AI_PROVIDER` now defaults to `local`,
+  not `gemini`** — the old default is no longer a valid value, and local is the safer one. The stored
+  setting was already `gemini_checked`, so nothing moved; a stored `gemini` would fall back to the env.
+  The data-policy declaration is still demanded, in the two places that matter — `settingsService`
+  before the reader can be chosen, and `serving/config.gemini_unready` where Google is actually called.
+  `extractChunkBills` stays for `npm run predict:extraction` / `extract:samples`, and the advance-requisition
+  reader still shares its helpers. Webapp **1,707 tests pass** (29 fewer: the removed features' own tests);
+  checked in the browser on /admin/reader and job-3, with a clean console.
 
 ### 2026-10-05 (later — Gemini reads behind our checks: 88.4% on the golden key)
 - **Owner's decision: Gemini goes through this server, not around it.** `x-reader: gemini` (sent by the
