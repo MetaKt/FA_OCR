@@ -104,7 +104,7 @@ before anything is sent.
 | `serving/pipeline.py` | the orchestration above; the only place stages are wired |
 | `serving/config.py` | every knob, all from env; nothing else reads `os.environ` |
 | `data/category_rules.json` | per-category prompt additions, keyed by account code |
-| `eval/test_*.py` | 518 CPU-only checks — no GPU, no server, no network |
+| `eval/test_*.py` | 525 CPU-only checks — no GPU, no server, no network |
 
 ### Two schemas, do not conflate
 
@@ -338,6 +338,40 @@ and how often FA runs a batch, not chunk size.
 ## Changelog
 
 Newest first. **Add an entry whenever behaviour changes.**
+
+### 2026-10-07 (the Gemini read is asked again when its transcript loops)
+
+- **A coupon sheet came back "อ่านครบ · สร้างบิล 0 ใบ", and the cause was the degeneracy guard, not
+  the summing above.** `extract_page` logged
+  `gemini page=0 transcript unusable (loop(unique=0.31 compressed=0.10 segments=48))` and reported
+  the page bill-free. The instrumented run is unambiguous: **0 candidates reached `apply_tolls`**, so
+  nothing merged them away. The read is where the page was lost.
+- **`DT10-C…_p206.pdf` prints a monthly calendar grid** — `+ตารางประจำเดือน` is in its own filename —
+  and Gemini transcribes the whole of it on **roughly half** of its reads. Both measures land just
+  inside the loop region (unique 0.31 against `MAX_REPEAT_RATIO` 0.35, compression 0.10 against
+  `MAX_COMPRESSION` 0.12), so the guard is not obviously wrong; the page really is repetitive.
+- **The defect this exposed is the one-call path's shape.** On `GEMINI_MODE=one_call` the fields and
+  the transcript arrive in one answer, so **a transcript the guard rejects takes correctly-read
+  fields down with it** — and unlike the local path, which re-reads at 1300 then 2000 px, that
+  branch returned `[], text` with no second attempt. Not coupon-specific: any page whose transcript
+  reads as repetitive loses its bills on a coin flip.
+- **`config.GEMINI_RETRY_READS = 2`, and here asking again is enough.** Stage 1 is greedy, so the
+  local retry has to change the image size to get a different answer; Gemini is not deterministic,
+  so the same call is already a fresh sample. Only a loop is retried (`degeneracy.worth_rereading`),
+  the deadline is respected exactly as in the local loop, and `0` restores the single read.
+  `two_step` is untouched — it reads the transcript on its own and already uses the size-based path.
+- **Verified on the real page**, three runs: two read clean, the third logged
+  `loop(unique=0.34 …)` then `loop(unique=0.33 …)` and `recovered on read 3, 4490 chars`. All three
+  produced one bill at **120.00**, the sheet's true total. A single read was 2 of 4 before.
+- **Not caused by the summing change**, which was the first suspicion and is worth writing down:
+  that commit touches `tolls.py` (which runs after the read), a log line, tests and this file. The
+  same bad read would have returned 0 bills the day before. The two earlier uploads of this page
+  simply landed on good reads.
+- **The local reader on this sheet returns one row at 1000 baht at confidence 0.9** — `parse_tickets`
+  finds two phantom tickets in the Typhoon transcript and sums them. Pre-existing and not from the
+  coupon work (that path is the parsed one, uncapped), but it is a confident wrong total and is the
+  sharpest argument yet for `gemini_checked` being the provider.
+- `eval/test_reader.py` 22 → **29**, total **525**. **Not yet on the server** — restart to deploy.
 
 ### 2026-10-07 (a coupon sheet is one bill, summed — read off the reader's rows, not a third regex)
 

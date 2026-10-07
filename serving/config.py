@@ -178,6 +178,19 @@ TARGET_DIM = _int("TARGET_DIM", 1500)
 RETRY_TARGET_DIMS = tuple(
     int(x) for x in os.environ.get("RETRY_TARGET_DIMS", "1300,2000").split(",") if x.strip())
 
+# The same idea on the Gemini reader, which needs no sizes. Stage 1 is greedy, so the local retry
+# above has to change the image to get a different answer out of it; Gemini is not deterministic,
+# so asking the same question again is already a fresh sample. Two extra attempts, because the
+# failure is a coin flip rather than a property of the page: measured 2026-10-07 on DT10-C's
+# coupon sheet, whose printed monthly calendar grid reads as a loop on roughly half of all reads.
+#
+# This only matters on GEMINI_MODE=one_call, where the fields and the transcript arrive in one
+# answer -- a transcript the guard rejects takes correctly-read fields down with it. `two_step`
+# reads the transcript on its own and already goes through the RETRY_TARGET_DIMS path above.
+#
+# 0 disables it and restores the single read.
+GEMINI_RETRY_READS = max(0, int(os.environ.get("GEMINI_RETRY_READS", "2") or 0))
+
 # --- debug ------------------------------------------------------------------------------------
 # Writes model output that failed schema validation to disk. That is document content, so R18
 # says it must stay off in production. Guarded, gitignored, and named so nobody turns it on by

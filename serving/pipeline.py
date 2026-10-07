@@ -187,9 +187,28 @@ def extract_page(image, page_index, deadline, seed=42, page_count=None, rerender
     doing = f"reading {where}"
     if reader == "gemini" and config.GEMINI_MODE == "one_call":
         # Fields straight from the image, with the transcript alongside for the guards. A broken
-        # transcript is still dropped: its fields were read in the same breath.
+        # transcript is still dropped once the retries below are spent: its fields were read in
+        # the same breath, so nothing says they survived what broke it.
         text, reduced = _gemini(G.read_page, deadline, doing, image, category=category)
         reason = degeneracy.verdict(text)
+
+        # A looped transcript is worth asking again, and here asking is enough: Gemini is not
+        # deterministic, so the same call is a fresh sample, where the greedy local model below
+        # only answers differently if the image changes. The retry is worth more on this path
+        # than on that one, because a rejected transcript takes the fields that came back with it
+        # -- DT10-C's coupon sheet reads correctly about half the time and was returning no bills
+        # at all on the other half. Only a loop is retried; see degeneracy.worth_rereading.
+        for attempt in range(config.GEMINI_RETRY_READS):
+            if not degeneracy.worth_rereading(reason) or deadline.remaining < MIN_STEP_S:
+                break
+            log.warning("gemini page=%d transcript %s -- reading again (%d of %d)",
+                        page_index, reason, attempt + 1, config.GEMINI_RETRY_READS)
+            text, reduced = _gemini(G.read_page, deadline, f"re-{doing}", image, category=category)
+            reason = degeneracy.verdict(text)
+            if reason is None:
+                log.info("gemini page=%d recovered on read %d, %d chars",
+                         page_index, attempt + 2, len(text))
+
         if reason:
             log.warning("gemini page=%d transcript unusable (%s) -- reported bill-free",
                         page_index, reason)

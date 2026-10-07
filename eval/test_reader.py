@@ -59,7 +59,16 @@ finally:
 calls = []
 originals = (pipeline.load_pages, pipeline.ocr_page, pipeline.s2.extract, pipeline.s2.validate,
              G.transcribe, G.extract, G.read_page,
-             config.GEMINI_API_KEY, config.GEMINI_DATA_POLICY, config.GEMINI_MODE)
+             config.GEMINI_API_KEY, config.GEMINI_DATA_POLICY, config.GEMINI_MODE,
+             config.GEMINI_RETRY_READS)
+
+# A transcript the degeneracy guard calls a loop, shaped like the one that caused this: DT10-C's
+# coupon sheet prints a monthly calendar grid, and Gemini transcribes the whole of it on roughly
+# half of its reads. Measured on the real page 2026-10-07:
+# `loop(unique=0.31 compressed=0.10 segments=48)`.
+LOOPED = ("ใบรับค่าธรรมเนียม ผ่านทางหลวงพิเศษ ระหว่างเมือง\n"
+          + "".join(f"<td>{m} 1 2 3 4 5 6 7</td>\n"
+                    for m in ("JANUARY", "FEBRUARY", "MARCH", "APRIL")) * 12)
 
 
 def bill(total):
@@ -96,6 +105,40 @@ try:
     check("one call", calls, [("gemini.read_page", "5211100")])
     check("doctypes tagged the page", [e["role"] for e in response["billCandidates"][0]["evidence"]], ["cash_bill"])
 
+    print("\nretry-01  one_call asks again when the transcript loops, and keeps the bills it gets")
+    # The reason the retry is worth more here than on the local path: the fields and the transcript
+    # arrive in one answer, so a transcript the guard rejects takes correctly-read fields with it.
+    config.GEMINI_MODE, config.GEMINI_RETRY_READS = "one_call", 2
+    answers = [(LOOPED, bill(120)), (TRANSCRIPT, bill(120))]
+    G.read_page = lambda img, **kw: calls.append("read") or answers[min(len(calls) - 1, len(answers) - 1)]
+    calls.clear()
+    response, _ = pipeline.run(b"%PDF-x", pipeline.Deadline(600), reader="gemini")
+    check("read twice", len(calls), 2)
+    check("and the page is not lost", len(response["billCandidates"]), 1)
+
+    print("\nretry-02  a page that loops every time is still reported bill-free, after the retries")
+    answers = [(LOOPED, bill(120))]
+    calls.clear()
+    response, _ = pipeline.run(b"%PDF-x", pipeline.Deadline(600), reader="gemini")
+    check("one read plus two retries", len(calls), 3)
+    check("no bills invented from a broken transcript", response["billCandidates"], [])
+
+    print("\nretry-03  the retry is a knob, and 0 restores the single read")
+    config.GEMINI_RETRY_READS = 0
+    calls.clear()
+    pipeline.run(b"%PDF-x", pipeline.Deadline(600), reader="gemini")
+    check("read once", len(calls), 1)
+
+    print("\nretry-04  only a loop is worth asking again -- a blank page is not")
+    config.GEMINI_RETRY_READS = 2
+    answers = [("", bill(120))]
+    calls.clear()
+    response, _ = pipeline.run(b"%PDF-x", pipeline.Deadline(600), reader="gemini")
+    check("not re-read", len(calls), 1)
+    check("still bill-free", response["billCandidates"], [])
+
+    G.read_page = lambda img, **kw: calls.append(("gemini.read_page", kw.get("category"))) or (TRANSCRIPT, bill(120))
+
     print("\nerror-01  the API's refusals become this server's two kinds of failure")
     config.GEMINI_MODE = "two_step"
     for status, retryable, kind, code in ((400, False, pipeline.Terminal, "READER_FAILED"),
@@ -123,7 +166,8 @@ try:
 finally:
     (pipeline.load_pages, pipeline.ocr_page, pipeline.s2.extract, pipeline.s2.validate,
      G.transcribe, G.extract, G.read_page,
-     config.GEMINI_API_KEY, config.GEMINI_DATA_POLICY, config.GEMINI_MODE) = originals
+     config.GEMINI_API_KEY, config.GEMINI_DATA_POLICY, config.GEMINI_MODE,
+     config.GEMINI_RETRY_READS) = originals
 
 # ------------------------------------------------------------------ Gemini's own response format
 print("\nreply-01  thought parts are left out; an answer that stopped early is not used")
