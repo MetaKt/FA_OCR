@@ -337,6 +337,39 @@ and how often FA runs a batch, not chunk size.
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-10-07 (webapp: a duplicate decision that was saved and shown nowhere)
+- **The owner's report — "I pick เป็นสองรายการจริง, type the reason, press บันทึก, nothing happens; go to
+  คู่ถัดไป and back and it is all gone" — was not a failed save.** The live database held **7 rows** in
+  `duplicate_decisions` for job-5, every one with its typed reason. The writes had always worked.
+- **`duplicateService.detect` never looked at what had been decided.** `submissionService` has filtered
+  answered pairs for the submit gate all along; detection did not, so the pair came back after every
+  answer — indistinguishable from a save that failed. The rule is now written once,
+  `duplicatePairKey` in `@adv/domain/duplicates`, and both sides use it.
+- **Nothing anywhere displayed `duplicate_decisions`.** New `duplicate.decisions` returns the answers
+  that stand, and the panel lists them under the decider: both Bill IDs, what was decided, by whom,
+  when, and the reason. For a void it names which side was kept and which was marked the duplicate.
+- **The panel never refreshed.** It was rendered with no `onDecided`, and its form state is local — so
+  the reason vanished on navigation. It now clears the form and calls `router.refresh()` on success,
+  the same pattern the four set-level actions took on 2026-10-05.
+- **Two of those 7 rows are the same pair one second apart** — the button stayed pressable while the
+  first request was in flight. It now disables and reads กำลังบันทึก…, and the service refuses a second
+  answer on a decided pair (`DUPLICATE_ALREADY_DECIDED`) so the double write cannot happen at all.
+- **A decision can be taken back** (owner's call, option A of three). `duplicate.reopen` writes a
+  `reopened` row beside the original — **nothing is deleted**, the audit keeps both and names what was
+  cancelled — and the pair is asked again. The standing answer per pair is the newest row that is not a
+  cancellation. Cancelling a void **brings the bill back active and unconfirmed**, so its figures are
+  looked at again before they count. Without this a mis-clicked "เก็บทั้งสองใบ" hid a real duplicate for
+  good, with the submit gate counting it as settled. **No migration**: `decision` has no check
+  constraint, so a third value needed none.
+- **The section can be hidden**, and folds itself when there is nothing to answer — the header still
+  reads `เหลือ n คู่ · ตัดสินแล้ว n คู่`, so a folded panel is never one with something hidden behind it.
+  The toggle is deliberately not remembered (owner's call): a reload shows what is outstanding today.
+- Refusals are in Thai per code rather than one sentence for every cause (`FAILURE_TH`), the same
+  correction `BillFieldsForm` took on 2026-10-06.
+- Verified in the browser on job-5, which is where the 7 rows came from: 6 decided pairs read back,
+  one cancelled and re-decided end to end, `audit_events` naming the cancelled decision.
+  Webapp **1,747 tests pass** (+18), typecheck clean.
+
 ### 2026-10-06 (webapp: the month a set files for, and a header that can be corrected)
 - **The export's six blockers now say which one fired.** An unready set threw past `FAILURE_MESSAGES`
   and the panel could only print "สร้างไฟล์ไม่สำเร็จ". `ADVANCE_NOT_RECORDED`, `GL_SPLIT_IMBALANCE`,
