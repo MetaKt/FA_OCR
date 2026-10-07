@@ -191,7 +191,10 @@ valid tax id decides, so the model guesses.
   **Not yet on the server** — restart to deploy.
 - **tolls** — deployed. A trip's tickets sum to one row; photocopies dropped by running number.
   **Punch-card coupon sheets now sum too** (2026-10-07), from the reader's own rows rather than a
-  third regex, capped at 0.45. **Not yet on the server** — restart to deploy.
+  third regex, capped at 0.45. **Deployed and confirmed through the webapp** — both sheets came back
+  one bill each, 4 line items, confidence 0.45, role `receipt`, the page printed once.
+- **gemini retry** — deployed. A Gemini transcript the degeneracy guard calls a loop is read again,
+  twice (`GEMINI_RETRY_READS`).
 
 ### Server
 `192.168.54.43:8000`, deadline 600 s. Running all current code as of 2026-09-02.
@@ -218,7 +221,7 @@ check `Get-NetIPAddress` before killing processes.
 
 | | |
 |---|---|
-| Punch-card toll coupons, several per sheet | **Measured properly 2026-09-03 on `DT10-A…_p202.pdf`, 4 coupons, true total 145฿** (25+50+45+25; FA's own handwritten `145` is on the sheet). Stage 1 **loops at every size — 1300/1500/2000/2500/3000** — so the guard fires, both retry sizes also loop, and the retry has nowhere to go. Two causes, both confirmed by the owner: the punched calendar border (JAN..DEC, 1..31) drives the loop, and four coupons over route maps give the model no way to tell which numbers are the target. Resolution *helps monotonically but never fixes it*: `ราคา` emitted **46 / 22 / 9 / 6** times at 1300 / 1500 / 2000 / 2500 where the truth is 4. **2500 px is the best ever seen** — it reads all four coupons correctly (prices 25/50/45/25, เลขที่ 88/79/98/52) **and then invents a fifth** (เลขที่ 67, ราคา 67), summing to 212. 3000 px regresses, emitting no `ราคา` label at all. **Do not run the resolution sweep again.** Neither summing nor dedupe-by-number can rescue it, because the ticket *count* is wrong and the phantom carries its own number. **SOLVED ON THE GEMINI PATH, 2026-10-07.** Read through the webapp on `gemini_checked` (`gemini-3.8-flash:one_call@gemini-api`, prompt v7, `bill_count = 4`): เลขที่ 88/79/98/52 at 25/50/45/25 — the recorded ground truth exactly, **no phantom fifth**, total 145. This was "the concrete test case for any bigger vision model" and the bigger model passes it. **n=1 and Gemini is not deterministic**, so repeat before quoting it as a rate. **Typhoon+qwen is unchanged** — the defect above stands in full on the local path, and the resolution sweep is still not to be re-run. **The four-rows-per-sheet half is fixed, 2026-10-07**: `tolls` now sums a coupon sheet from the reader's own rows, so the sheet is one bill at 145 and its page is printed once instead of four times. The *reading* is untouched — on the local path the phantom fifth coupon is still read, and now sums to a single 212, which is why such a row is capped at 0.45 and always reaches a reviewer. |
+| Punch-card toll coupons, several per sheet | **Measured properly 2026-09-03 on `DT10-A…_p202.pdf`, 4 coupons, true total 145฿** (25+50+45+25; FA's own handwritten `145` is on the sheet). Stage 1 **loops at every size — 1300/1500/2000/2500/3000** — so the guard fires, both retry sizes also loop, and the retry has nowhere to go. Two causes, both confirmed by the owner: the punched calendar border (JAN..DEC, 1..31) drives the loop, and four coupons over route maps give the model no way to tell which numbers are the target. Resolution *helps monotonically but never fixes it*: `ราคา` emitted **46 / 22 / 9 / 6** times at 1300 / 1500 / 2000 / 2500 where the truth is 4. **2500 px is the best ever seen** — it reads all four coupons correctly (prices 25/50/45/25, เลขที่ 88/79/98/52) **and then invents a fifth** (เลขที่ 67, ราคา 67), summing to 212. 3000 px regresses, emitting no `ราคา` label at all. **Do not run the resolution sweep again.** Neither summing nor dedupe-by-number can rescue it, because the ticket *count* is wrong and the phantom carries its own number. **SOLVED ON THE GEMINI PATH, 2026-10-07.** Read through the webapp on `gemini_checked` (`gemini-3.8-flash:one_call@gemini-api`, prompt v7, `bill_count = 4`): เลขที่ 88/79/98/52 at 25/50/45/25 — the recorded ground truth exactly, **no phantom fifth**, total 145. This was "the concrete test case for any bigger vision model" and the bigger model passes it. **n=1 and Gemini is not deterministic**, so repeat before quoting it as a rate. **Typhoon+qwen is unchanged** — the defect above stands in full on the local path, and the resolution sweep is still not to be re-run. **The four-rows-per-sheet half is fixed, 2026-10-07, and live**: `tolls` sums a coupon sheet from the reader's own rows, so the sheet is one bill at 145 and its page is printed once instead of four times — confirmed through the webapp after deployment, 4 line items at confidence 0.45. The *reading* is untouched — on the local path the phantom fifth coupon is still read, and now sums to a single 212, which is why such a row is capped at 0.45 and always reaches a reviewer. |
 | ใบรับเงิน gross misread | `24,826.80` for a true `24,226.80`. Now **caught** by `arith` — 2.93% is not a legal WHT rate. |
 | ID number on ใบรับเงิน | read as 12 digits. **personlink now supplies it** from the stapled card, which is printed and check-digited. The *name* still disagrees (`ปรีดา` vs `ปรีชา`, ratio 0.897) and is not corrected — only flagged when the two clearly differ. |
 | ID card makes a phantom candidate | **fixed** — personlink drops a candidate on a card page that reports no money at all. |
@@ -371,7 +374,7 @@ Newest first. **Add an entry whenever behaviour changes.**
   finds two phantom tickets in the Typhoon transcript and sums them. Pre-existing and not from the
   coupon work (that path is the parsed one, uncapped), but it is a confident wrong total and is the
   sharpest argument yet for `gemini_checked` being the provider.
-- `eval/test_reader.py` 22 → **29**, total **525**. **Not yet on the server** — restart to deploy.
+- `eval/test_reader.py` 22 → **29**, total **525**. **Deployed 2026-10-07** — server restarted through `start-local.ps1` (which skips what is already running, so only the model server moved) and both coupon sheets re-uploaded: `bill_count = 1` on each.
 
 ### 2026-10-07 (a coupon sheet is one bill, summed — read off the reader's rows, not a third regex)
 
@@ -418,8 +421,19 @@ Newest first. **Add an entry whenever behaviour changes.**
   refuses a file that already succeeded, so the route is **remove the file and upload it again**
   (owner's choice; new Bill IDs). The webapp's own merge would not have summed them —
   `applyLineage` takes `template = contexts[0].bill`, so it inherits the *first* coupon's figures.
-- **Not yet on the server** — restart to deploy, and export the `GEMINI_*` lines from
-  `apps/web/.env` first or every read is refused (see the entry below).
+- **Deployed and verified end to end through the webapp, 2026-10-07.** Both sheets re-uploaded after
+  the restart: `DT10-A…_p202.pdf` → **one bill, 145.00**, 4 line items; `DT10-C…_p206.pdf` →
+  **one bill, 120.00**, 4 line items. Both at confidence **0.45** (so both sit in front of a reviewer,
+  as designed), `originalDocumentNumber` null with every coupon number in `lineItems`, role `receipt`,
+  and **one `bill_evidence` page each** — so the sheet is printed once in the evidence PDF instead of
+  four times, which is the complaint that started this.
+- **The merged row's date is not stable between reads, and the prediction made from the old read was
+  wrong.** DT10-A was expected to land on 2026-01-22 (the earliest of the four coupon dates in the
+  13:28 read) and came back **2026-07-25**: Gemini reads the coupon dates differently run to run, and
+  `docdate` corrects an impossible year. The *earliest-wins* rule is doing what it says; what varies is
+  the dates it is choosing between. Worth remembering before quoting a merged toll date as expected.
+- Restarting by hand still drops the Gemini environment — use `start-local.ps1`, which hands
+  `GEMINI_*` over and starts only what is not already up.
 
 ### 2026-10-07 (webapp: the bill you had to open was the one that would not open)
 - **`DOCUMENT_DATE_REQUIRED` crashed ตรวจบิล on any bill with no date.** `reviewService.getBill` — a
