@@ -30,6 +30,24 @@ HEADING_ROLES = (
     ("ใบเสร็จรับเงิน", "receipt"),
     ("ใบรับเงิน", "receipt"),
     ("ใบรับค่าผ่านทางพิเศษ", "receipt"),
+    # กรมทางหลวง's motorway coupon, the other half of the toll family. Measured on
+    # `DT10-C…_p206.pdf`: the heading is printed over **three lines** --
+    #
+    #     ใบรับค่าธรรมเนียม
+    #     ผ่านทางหลวงพิเศษ
+    #     ระหว่างเมือง
+    #
+    # -- so the whole phrase never appears contiguously in a transcript and matching it would
+    # never fire. The first line alone is what is printed on one line, and a document headed
+    # "receipt for a fee" is a receipt whatever the fee was for.
+    #
+    # The bill's extracted `documentType` *does* read as one joined phrase, which is precisely
+    # why this module reads the transcript instead: that field is a model output.
+    #
+    # Live consequence, 2026-10-07: these coupons carried no role, so the webapp's R-SLIP-001 --
+    # which fires only when a bill has neither receipt nor tax invoice -- demanded a transfer slip
+    # for them, while the EXAT coupons on the same trip passed.
+    ("ใบรับค่าธรรมเนียม", "receipt"),
     ("ใบกำกับภาษี", "tax_invoice"),
     ("บิลเงินสด", "cash_bill"),
 )

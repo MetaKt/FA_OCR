@@ -104,7 +104,7 @@ before anything is sent.
 | `serving/pipeline.py` | the orchestration above; the only place stages are wired |
 | `serving/config.py` | every knob, all from env; nothing else reads `os.environ` |
 | `data/category_rules.json` | per-category prompt additions, keyed by account code |
-| `eval/test_*.py` | 491 CPU-only checks — no GPU, no server, no network |
+| `eval/test_*.py` | 494 CPU-only checks — no GPU, no server, no network |
 
 ### Two schemas, do not conflate
 
@@ -216,7 +216,7 @@ check `Get-NetIPAddress` before killing processes.
 
 | | |
 |---|---|
-| Punch-card toll coupons, several per sheet | **Measured properly 2026-09-03 on `DT10-A…_p202.pdf`, 4 coupons, true total 145฿** (25+50+45+25; FA's own handwritten `145` is on the sheet). Stage 1 **loops at every size — 1300/1500/2000/2500/3000** — so the guard fires, both retry sizes also loop, and the retry has nowhere to go. Two causes, both confirmed by the owner: the punched calendar border (JAN..DEC, 1..31) drives the loop, and four coupons over route maps give the model no way to tell which numbers are the target. Resolution *helps monotonically but never fixes it*: `ราคา` emitted **46 / 22 / 9 / 6** times at 1300 / 1500 / 2000 / 2500 where the truth is 4. **2500 px is the best ever seen** — it reads all four coupons correctly (prices 25/50/45/25, เลขที่ 88/79/98/52) **and then invents a fifth** (เลขที่ 67, ราคา 67), summing to 212. 3000 px regresses, emitting no `ราคา` label at all. **Do not run the resolution sweep again.** Neither summing nor dedupe-by-number can rescue it, because the ticket *count* is wrong and the phantom carries its own number. Needs a model that can count four coupons on a page — the concrete test case for any bigger vision model, ground truth 145. |
+| Punch-card toll coupons, several per sheet | **Measured properly 2026-09-03 on `DT10-A…_p202.pdf`, 4 coupons, true total 145฿** (25+50+45+25; FA's own handwritten `145` is on the sheet). Stage 1 **loops at every size — 1300/1500/2000/2500/3000** — so the guard fires, both retry sizes also loop, and the retry has nowhere to go. Two causes, both confirmed by the owner: the punched calendar border (JAN..DEC, 1..31) drives the loop, and four coupons over route maps give the model no way to tell which numbers are the target. Resolution *helps monotonically but never fixes it*: `ราคา` emitted **46 / 22 / 9 / 6** times at 1300 / 1500 / 2000 / 2500 where the truth is 4. **2500 px is the best ever seen** — it reads all four coupons correctly (prices 25/50/45/25, เลขที่ 88/79/98/52) **and then invents a fifth** (เลขที่ 67, ราคา 67), summing to 212. 3000 px regresses, emitting no `ราคา` label at all. **Do not run the resolution sweep again.** Neither summing nor dedupe-by-number can rescue it, because the ticket *count* is wrong and the phantom carries its own number. **SOLVED ON THE GEMINI PATH, 2026-10-07.** Read through the webapp on `gemini_checked` (`gemini-3.8-flash:one_call@gemini-api`, prompt v7, `bill_count = 4`): เลขที่ 88/79/98/52 at 25/50/45/25 — the recorded ground truth exactly, **no phantom fifth**, total 145. This was "the concrete test case for any bigger vision model" and the bigger model passes it. **n=1 and Gemini is not deterministic**, so repeat before quoting it as a rate. **Typhoon+qwen is unchanged** — the defect above stands in full on the local path, and the resolution sweep is still not to be re-run. |
 | ใบรับเงิน gross misread | `24,826.80` for a true `24,226.80`. Now **caught** by `arith` — 2.93% is not a legal WHT rate. |
 | ID number on ใบรับเงิน | read as 12 digits. **personlink now supplies it** from the stapled card, which is printed and check-digited. The *name* still disagrees (`ปรีดา` vs `ปรีชา`, ratio 0.897) and is not corrected — only flagged when the two clearly differ. |
 | ID card makes a phantom candidate | **fixed** — personlink drops a candidate on a card page that reports no money at all. |
@@ -336,6 +336,106 @@ and how often FA runs a batch, not chunk size.
 ## Changelog
 
 Newest first. **Add an entry whenever behaviour changes.**
+
+### 2026-10-07 (webapp: the bill you had to open was the one that would not open)
+- **`DOCUMENT_DATE_REQUIRED` crashed ตรวจบิล on any bill with no date.** `reviewService.getBill` — a
+  **read** — called `selectEffectiveRules` unguarded. Rules carry effective dates, so that function
+  refuses an undated bill, correctly, for validation; from a read it meant the page threw. The date is
+  typed **on that very screen**, so the one bill a person had to open was the one bill that would not open.
+- **The other two callers already handled it; this one was missed.** `validationService.revalidateIfDated`
+  catches the error and returns null; `jobCollaborationService` guards before calling and says so in Thai.
+  `getBill` did neither. Same guard now, written where the other two are.
+- **The reason travels with the empty list.** New `BillDetail.evidenceScheduleUnavailable`
+  (`"document_date_required" | null`): an empty ผังหมวด checklist with nothing said reads as *this bill
+  needs no documents*, which is a different and false statement. The strip prints
+  ยังตรวจไม่ได้ — ระบุวันที่เอกสารก่อน instead.
+- **Found on the highway bills**: five undated bills in job-5, all `5223100`, all from the two คูปองทางด่วน
+  sheets. A coupon sheet rarely prints a date per coupon, so null is the honest answer and this will recur.
+- Verified in the browser on `P00001-6907-0012`: the bill opens, the strip states the reason, วันที่เอกสาร
+  is editable, and saving it runs the existing revalidate which fills the checklist in.
+  Webapp **1,760 tests pass** (+3), typecheck clean.
+
+### 2026-10-07 (a toll heading printed on three lines, so it could never have matched)
+- **`ใบรับค่าธรรมเนียม` added to `doctypes.HEADING_ROLES` → `receipt`.** กรมทางหลวง's motorway coupon
+  carried **no role at all**, so the webapp's `R-SLIP-001` — which fires only when a bill has neither
+  receipt nor tax invoice — demanded a **สลิปโอนเงิน** for it, while the EXAT coupons on the same trip
+  passed. The owner found it: two toll PDFs, one asking for a slip and one not.
+- **The heading is printed over three lines** on `DT10-C…_p206.pdf` — `ใบรับค่าธรรมเนียม` /
+  `ผ่านทางหลวงพิเศษ` / `ระหว่างเมือง` — verified by rendering the page, since the PDF is a scan with no
+  text layer. **Matching the joined phrase would never have fired**, and a test now asserts exactly
+  that. The first line is the only part contiguous in a transcript, and a document headed "receipt for
+  a fee" is a receipt whatever the fee was for.
+- **The bill's `documentType` field *does* read as one joined phrase**, which is why it looked matchable
+  from the database — and is precisely why this module reads the **transcript** instead. That was
+  already the stated reason in its docstring; this is the first time it has cost something.
+- `eval/test_doctypes.py` +3 (42 → 45), total **494**. **Deployed** — server restarted 2026-10-07 and
+  the real file re-read through it: 4 bills, `roles=['receipt']` on every one, `X-Category-Rule: tolls`.
+- **A role is written at read time and there is no way to correct one afterwards.** The four coupons
+  already in the local DB keep their empty `evidence[]`, and `processing.retry` refuses a file that
+  already succeeded (`NOTHING_TO_RETRY`), so สั่งอ่านใหม่ cannot help. The only outs are to **remove the
+  file and upload it again** (owner's choice, new Bill IDs) or to **sign an exception stating the bill
+  has no receipt — which is false**. Nothing in the action registry can set `bill_evidence.role`:
+  `evidence.move` moves pages between bills, and the attach panel sets a role only for a newly attached
+  file. **A reader's misclassification should not be escapable only by signing an untrue statement** —
+  `evidence.setRoles` is the open fix, deferred by the owner on 2026-10-07.
+- **Restarting the model server by hand drops the Gemini environment.** `start-local.ps1` passes
+  `GEMINI_*` through the process environment; a plain `uvicorn` line starts with
+  `gemini=off (GEMINI_API_KEY is not set)` and, since the webapp is on `gemini_checked`, every read is
+  then refused before anything is sent. Export them from `apps/web/.env` first — the log line
+  `reader default=local gemini=ready …` is the thing to check after any manual restart.
+
+### 2026-10-07 (the punch-card coupon sheet, read correctly at last — by Gemini)
+- **`DT10-A…_p202.pdf` came back right.** Found while looking at something else: the owner uploaded the
+  coupon sheet through the webapp on `gemini_checked` and it produced **four bills, 25 + 50 + 45 + 25 =
+  145**, เลขที่ **88 / 79 / 98 / 52** — the ground truth this file has carried since 2026-09-03, on both
+  the count and the numbers, with **no phantom fifth coupon**.
+- **Verified from the extraction record, not from the screen**: `extractions.model =
+  gemini-3.8-flash:one_call@gemini-api`, `prompt_version = bill-extraction-v7`, `bill_count = 4`,
+  one page. `app_settings.aiProvider = gemini_checked`, so it read through this server and every guard
+  ran on its answer.
+- **This closes the question phase 03 parked as "3b vs 7b until server hardware exists"**, arriving from
+  the accuracy side: the page was named here as *the* concrete test for any bigger vision model, and the
+  bigger model passes it. **Typhoon+qwen is unchanged** — the defect stands in full on the local path,
+  and the resolution sweep is still not to be re-run.
+- **n=1.** Gemini is not deterministic; repeat before quoting this as anything but one run.
+- **Toll summing did not fire on it, and that is expected, not a fault.** `tolls.parse_tickets` reads the
+  EXAT flat-text and BEM table layouts; a punch-card coupon sheet is neither, so the four coupons stayed
+  four rows. Whether FA wants a coupon sheet summed is a separate question from the three already open.
+- **Four of the five toll bills have no `documentDate`** (one DT10-A coupon, all four of DT10-C). Coupon
+  sheets rarely print a per-coupon date, so null is the honest answer — but it is also what exposed the
+  `getBill` crash below.
+
+### 2026-10-07 (webapp: ค่าน้ำมัน — the question that was never asked, so 3.7.1 was unreachable)
+- **The owner tried to upload fuel bills by clicking 3.7.1 and found plain text.** The reading behind
+  the report was reversed — **3.7 is the link** (`/jobs/<id>/categories/5224200`) and 3.7.1 / 3.7.2 are
+  not categories at all: one category, `5224200`, split for display by `vatClaimable` (2026-10-05). The
+  empty รหัส column on both sub-lines is the tell.
+- **But there was a real defect under it.** `5224200` is the **only `conditional` category** in the
+  project chart, and for a conditional category `decideVatClaimable` tests the vehicle *first*: no
+  vehicle class → `VEHICLE_CLASS_UNKNOWN` → not claimable. `vehicleClass` was editable **only in
+  `BillFieldsForm`**, never at upload — so **every fuel bill landed on 3.7.2 and stayed there** until
+  somebody opened the bill and answered. 3.7.1 was effectively unreachable through the upload path.
+  Found in the live data: the owner's own fuel bill prints **359.81 VAT**, has no vehicle class, and is
+  `vat_claimable = false` — that VAT written off as expense because nobody was asked.
+- **The upload now asks ประเภทยานพาหนะ** whenever the category's `vatPolicy` is `conditional`, and
+  holds the dropzone until it is answered. The answer rides on the **batch** (`0039`), exactly as the
+  attachment target does (`0033`) and for the reason that migration gives: `extractionService` already
+  loads SourceFile → UploadBatch → Job at the line where a bill is built, and the worker payload schemas
+  are strict and re-parsed by a remote worker. One drop, one vehicle.
+- **It is the person's answer, never the model's** — the vehicle is on no receipt. `buildBillRow` takes
+  it from the batch; a vehicle class the model reads would still win.
+- **`createBatch` refuses a vehicle class on any non-conditional category** (`VEHICLE_CLASS_NOT_APPLICABLE`),
+  and the operation-replay check now includes it, so a second drop answered differently is a conflict
+  rather than silently filed under the first answer.
+- **3.7.1 and 3.7.2 are links**, both to `5224200?upload`, which opens that category's own upload with
+  the vehicle question. They are still not categories and never become one: **no account code, no GL
+  change, no รายงานภาษีซื้อ change**, and which line a bill lands on is still decided after reading.
+- **FA's wording is still open.** "มี VAT / ไม่มี VAT" is not the same split as "ใช้ภาษีซื้อได้ /
+  ไม่ใช้ภาษีซื้อ" — a passenger car's receipt prints VAT that is never claimable. Built on the current
+  (claimable) labels at the owner's instruction; confirm with FA before renaming the lines.
+- Verified in the browser on job-5: both sub-lines link, the dropzone is held until answered, the three
+  Thai options come from the existing `VEHICLE_CLASS_TH`. Webapp **1,757 tests pass** (+10), typecheck
+  clean. `0039` applied to the **local** DB.
 
 ### 2026-10-07 (webapp: a duplicate decision that was saved and shown nowhere)
 - **The owner's report — "I pick เป็นสองรายการจริง, type the reason, press บันทึก, nothing happens; go to

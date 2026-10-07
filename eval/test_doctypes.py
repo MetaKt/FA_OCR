@@ -39,6 +39,21 @@ check("CASH SALE", D.roles_for_page("CASH SALE No. 8"), ["cash_bill"])
 check("ใบรับเงิน (the wage form)", D.roles_for_page("# ใบรับเงิน"), ["receipt"])
 check("ใบรับค่าผ่านทางพิเศษ (a toll ticket)",
       D.roles_for_page("การทางพิเศษแห่งประเทศไทย ใบรับค่าผ่านทางพิเศษ"), ["receipt"])
+# The other half of the toll family, and the one that was missing. Measured on `DT10-C…_p206.pdf`:
+# the heading is printed over three lines, so only the first line is ever contiguous in a
+# transcript -- matching the whole phrase would never fire. Live consequence before this: the
+# webapp demanded a transfer slip for these coupons and not for the EXAT ones on the same trip.
+check("ใบรับค่าธรรมเนียม (กรมทางหลวง's motorway coupon), wrapped as it is printed",
+      D.roles_for_page("กองทางหลวงพิเศษ\nระหว่างเมือง\n"
+                       "ใบรับค่าธรรมเนียม\nผ่านทางหลวงพิเศษ\nระหว่างเมือง\nราคา 30 บาท"), ["receipt"])
+# What the old rule would have had to match, and why it never could: the full phrase is not
+# contiguous anywhere on the page.
+check("the joined phrase is never what a transcript carries",
+      "ใบรับค่าธรรมเนียมผ่านทางหลวงพิเศษระหว่างเมือง"
+      in "ใบรับค่าธรรมเนียม\nผ่านทางหลวงพิเศษ\nระหว่างเมือง", False)
+# A page that only cites one is not one, the same way เลขที่ใบกำกับภาษี is handled.
+check("the two toll headings do not double-tag a page carrying both",
+      D.roles_for_page("ใบรับค่าผ่านทางพิเศษ ใบรับค่าธรรมเนียม"), ["receipt"])
 
 print("\nmap-02  a page headed both is both -- 26% of the corpus")
 # Under Thai law one paper genuinely serves as receipt and tax invoice at once. Forcing a choice
@@ -111,7 +126,7 @@ check("empty inputs", (D.apply_document_types([], {}), D.apply_document_types(No
 print("\ncontract-01  every role emitted is one the schema declares")
 seen = set()
 for text in ("ใบเสร็จรับเงิน/ใบกำกับภาษี", "บิลเงินสด", "CASH SALE", "ใบรับเงิน",
-             "ใบรับค่าผ่านทางพิเศษ"):
+             "ใบรับค่าผ่านทางพิเศษ", "ใบรับค่าธรรมเนียม"):
     seen.update(D.roles_for_page(text))
 check("roles used", sorted(seen), ["cash_bill", "receipt", "tax_invoice"])
 check("all declared by the contract", seen <= set(ROLES), True)
