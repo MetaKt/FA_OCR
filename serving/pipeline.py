@@ -320,8 +320,11 @@ def run(body, deadline, target_dim=None, seed=42, category=None, reader="local",
     # `regions` is rebuilt from the merged span. See src/tolls.py.
     merged, toll_rows = tolls.apply_tolls(merged, transcripts, category)
     for row in toll_rows:
-        log.info("tolls pages=%s %d ticket(s) summed to %.2f, %d photocopy image(s) dropped, "
-                 "%d row(s) replaced", row["pages"], row["tickets"], row["total"],
+        # `source` separates a sum read off printed tickets from one read off the reader's own rows
+        # -- a coupon sheet no layout parses. The second is capped under the review threshold, so a
+        # log that said only "summed" would hide which kind of row a reviewer is about to be sent.
+        log.info("tolls pages=%s %d ticket(s) from %s summed to %.2f, %d duplicate(s) dropped, "
+                 "%d row(s) replaced", row["pages"], row["tickets"], row["source"], row["total"],
                  row["copiesDropped"], row["rowsReplaced"])
     R.attach_orphans(merged, len(pages))
     R.attach_regions(merged)

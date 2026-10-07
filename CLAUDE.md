@@ -104,7 +104,7 @@ before anything is sent.
 | `serving/pipeline.py` | the orchestration above; the only place stages are wired |
 | `serving/config.py` | every knob, all from env; nothing else reads `os.environ` |
 | `data/category_rules.json` | per-category prompt additions, keyed by account code |
-| `eval/test_*.py` | 494 CPU-only checks — no GPU, no server, no network |
+| `eval/test_*.py` | 518 CPU-only checks — no GPU, no server, no network |
 
 ### Two schemas, do not conflate
 
@@ -190,6 +190,8 @@ valid tax id decides, so the model guesses.
   **`shop` was added 2026-09-02 and removed 2026-09-03** — see the changelog before re-adding it.
   **Not yet on the server** — restart to deploy.
 - **tolls** — deployed. A trip's tickets sum to one row; photocopies dropped by running number.
+  **Punch-card coupon sheets now sum too** (2026-10-07), from the reader's own rows rather than a
+  third regex, capped at 0.45. **Not yet on the server** — restart to deploy.
 
 ### Server
 `192.168.54.43:8000`, deadline 600 s. Running all current code as of 2026-09-02.
@@ -216,7 +218,7 @@ check `Get-NetIPAddress` before killing processes.
 
 | | |
 |---|---|
-| Punch-card toll coupons, several per sheet | **Measured properly 2026-09-03 on `DT10-A…_p202.pdf`, 4 coupons, true total 145฿** (25+50+45+25; FA's own handwritten `145` is on the sheet). Stage 1 **loops at every size — 1300/1500/2000/2500/3000** — so the guard fires, both retry sizes also loop, and the retry has nowhere to go. Two causes, both confirmed by the owner: the punched calendar border (JAN..DEC, 1..31) drives the loop, and four coupons over route maps give the model no way to tell which numbers are the target. Resolution *helps monotonically but never fixes it*: `ราคา` emitted **46 / 22 / 9 / 6** times at 1300 / 1500 / 2000 / 2500 where the truth is 4. **2500 px is the best ever seen** — it reads all four coupons correctly (prices 25/50/45/25, เลขที่ 88/79/98/52) **and then invents a fifth** (เลขที่ 67, ราคา 67), summing to 212. 3000 px regresses, emitting no `ราคา` label at all. **Do not run the resolution sweep again.** Neither summing nor dedupe-by-number can rescue it, because the ticket *count* is wrong and the phantom carries its own number. **SOLVED ON THE GEMINI PATH, 2026-10-07.** Read through the webapp on `gemini_checked` (`gemini-3.8-flash:one_call@gemini-api`, prompt v7, `bill_count = 4`): เลขที่ 88/79/98/52 at 25/50/45/25 — the recorded ground truth exactly, **no phantom fifth**, total 145. This was "the concrete test case for any bigger vision model" and the bigger model passes it. **n=1 and Gemini is not deterministic**, so repeat before quoting it as a rate. **Typhoon+qwen is unchanged** — the defect above stands in full on the local path, and the resolution sweep is still not to be re-run. |
+| Punch-card toll coupons, several per sheet | **Measured properly 2026-09-03 on `DT10-A…_p202.pdf`, 4 coupons, true total 145฿** (25+50+45+25; FA's own handwritten `145` is on the sheet). Stage 1 **loops at every size — 1300/1500/2000/2500/3000** — so the guard fires, both retry sizes also loop, and the retry has nowhere to go. Two causes, both confirmed by the owner: the punched calendar border (JAN..DEC, 1..31) drives the loop, and four coupons over route maps give the model no way to tell which numbers are the target. Resolution *helps monotonically but never fixes it*: `ราคา` emitted **46 / 22 / 9 / 6** times at 1300 / 1500 / 2000 / 2500 where the truth is 4. **2500 px is the best ever seen** — it reads all four coupons correctly (prices 25/50/45/25, เลขที่ 88/79/98/52) **and then invents a fifth** (เลขที่ 67, ราคา 67), summing to 212. 3000 px regresses, emitting no `ราคา` label at all. **Do not run the resolution sweep again.** Neither summing nor dedupe-by-number can rescue it, because the ticket *count* is wrong and the phantom carries its own number. **SOLVED ON THE GEMINI PATH, 2026-10-07.** Read through the webapp on `gemini_checked` (`gemini-3.8-flash:one_call@gemini-api`, prompt v7, `bill_count = 4`): เลขที่ 88/79/98/52 at 25/50/45/25 — the recorded ground truth exactly, **no phantom fifth**, total 145. This was "the concrete test case for any bigger vision model" and the bigger model passes it. **n=1 and Gemini is not deterministic**, so repeat before quoting it as a rate. **Typhoon+qwen is unchanged** — the defect above stands in full on the local path, and the resolution sweep is still not to be re-run. **The four-rows-per-sheet half is fixed, 2026-10-07**: `tolls` now sums a coupon sheet from the reader's own rows, so the sheet is one bill at 145 and its page is printed once instead of four times. The *reading* is untouched — on the local path the phantom fifth coupon is still read, and now sums to a single 212, which is why such a row is capped at 0.45 and always reaches a reviewer. |
 | ใบรับเงิน gross misread | `24,826.80` for a true `24,226.80`. Now **caught** by `arith` — 2.93% is not a legal WHT rate. |
 | ID number on ใบรับเงิน | read as 12 digits. **personlink now supplies it** from the stapled card, which is printed and check-digited. The *name* still disagrees (`ปรีดา` vs `ปรีชา`, ratio 0.897) and is not corrected — only flagged when the two clearly differ. |
 | ID card makes a phantom candidate | **fixed** — personlink drops a candidate on a card page that reports no money at all. |
@@ -336,6 +338,54 @@ and how often FA runs a batch, not chunk size.
 ## Changelog
 
 Newest first. **Add an entry whenever behaviour changes.**
+
+### 2026-10-07 (a coupon sheet is one bill, summed — read off the reader's rows, not a third regex)
+
+- **The owner found it in the evidence PDF: one coupon sheet, its page printed four times.** That is
+  a symptom of the grouping, not a PDF fault — the book prints each (file, page) once **per bill**,
+  and the sheet had produced four bills. Measured in the live DB: `DT10-A…_p202.pdf` is 4 bills,
+  25+50+45+25 = **145**, เลขที่ 88/79/98/52; `DT10-C…_p206.pdf` is 4 bills × 30 = **120**,
+  เลขที่ 091–094. One page each, both `5223100`, both read by `gemini-3.8-flash:one_call`.
+- **The category header was not the problem.** `uploaded_category_id = 5223100` on all three
+  extractions, so `tolls.applies` was true and `X-Category-Rule: tolls` was honest. The blocker was
+  `parse_tickets`, which knows the EXAT `Receipt Running No :` flat text and the BEM `<td>No.</td>`
+  table. A punch-card coupon prints `เลขที่` / `ราคา`, neither of those, so it returned no tickets
+  and `apply_tolls` skipped the page — exactly as this file said that morning.
+- **Summed from the reader's own rows, not from a third regex.** The reader had already done the
+  hard part: four rows, one coupon each, with the printed number, amount and date. Only the
+  *grouping* was missing. `_tickets_from_candidates` builds the ticket list out of those rows and
+  the existing merge body runs unchanged — same `_runs`, same `_pages`, same regions rebuild, same
+  three FA defaults. Writing a `เลขที่`/`ราคา` pattern would have meant inventing a layout from a
+  transcript nobody has measured, for numbers already in hand.
+- **Identity is still the printed number**, so a coupon photocopied onto the sheet collapses exactly
+  as a photocopied ticket does — the rule that made this module worth having.
+- **It refuses rather than state a wrong total.** A lone row on the page is left alone (there is
+  nothing to sum, and rewriting it would strip the document number and VAT split an ordinary single
+  toll receipt read correctly), and one coupon with no readable amount stops the whole sum, because
+  a short total reads exactly as authoritative as a right one.
+- **Capped at 0.45, under the webapp's `< 0.5` review cut, and this is the load-bearing part.** On
+  the local Typhoon path this same sheet reads all four coupons and then invents a fifth
+  (เลขที่ 67, ราคา 67). Four visible rows let a reviewer count the sheet; one confident row at
+  **212** does not. Summing does not make that read worse, it makes it less visible — so a row
+  summed from rows always reaches a person. A row summed from printed tickets stays at 0.9.
+  The log line now names which (`source=tickets` / `rows`).
+- **Earliest date kept** (owner's call), as the existing rule already does. DT10-A's coupons span
+  22 Jan – 21 Feb 2026, so three of its four coupons sit under a date that is not theirs. Coupons
+  carry no VAT, so the 2026-10-06 `OUTSIDE_VAT_PERIOD` rule moves no money here. This is one of the
+  three merged-row questions still open with FA.
+- **`TOLL_MARKERS` carried the same joined-heading defect `doctypes` was fixed for that morning.**
+  It held `ใบรับค่าธรรมเนียมผ่านทางหลวงพิเศษ`, which กรมทางหลวง's coupon prints over three lines, so
+  the phrase could never match and the page's only hope was `กรมทางหลวง` appearing elsewhere on the
+  sheet. Shortened to the contiguous `ใบรับค่าธรรมเนียม`, which matches the long form too. One known
+  cost: a non-toll fee receipt filed under `5223100` is now a toll page, and with two or more
+  candidates on it could be merged — at 0.45, in front of a reviewer.
+- `eval/test_tolls.py` 54 → **78**, total **518**. Fixtures are the two real sheets' own numbers.
+- **The four bills already in the DB do not change.** A reader runs once and `processing.retry`
+  refuses a file that already succeeded, so the route is **remove the file and upload it again**
+  (owner's choice; new Bill IDs). The webapp's own merge would not have summed them —
+  `applyLineage` takes `template = contexts[0].bill`, so it inherits the *first* coupon's figures.
+- **Not yet on the server** — restart to deploy, and export the `GEMINI_*` lines from
+  `apps/web/.env` first or every read is refused (see the entry below).
 
 ### 2026-10-07 (webapp: the bill you had to open was the one that would not open)
 - **`DOCUMENT_DATE_REQUIRED` crashed ตรวจบิล on any bill with no date.** `reviewService.getBill` — a

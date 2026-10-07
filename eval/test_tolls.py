@@ -200,6 +200,75 @@ check("both rows survive", len(out), 2)
 check("the receipt is unchanged", v(out[0], "originalTotal"), 5010.81)
 check("the toll row is summed", v(out[1], "originalTotal"), 45.00)
 
+print("\ncoupon-01  a punch-card coupon sheet is summed from the reader's own rows")
+# DT10-A_คูปองทางด่วน-หลายใบต่อแผ่น_p202.pdf, read through the webapp on 2026-10-07: four coupons,
+# 25/50/45/25 at เลขที่ 88/79/98/52, total 145 -- the ground truth on record since 2026-09-03. The
+# sheet prints เลขที่/ราคา per coupon, so `parse_tickets` reads nothing from it and the four rows
+# stood as four bills. Its coupons are dated across two months; the earliest is kept, as agreed.
+COUPON = ("การทางพิเศษแห่งประเทศไทย\nคูปองค่าผ่านทางพิเศษ\n"
+          "เลขที่ 88 ราคา 25\nเลขที่ 79 ราคา 50\nเลขที่ 98 ราคา 45\nเลขที่ 52 ราคา 25\n")
+
+
+def coupon(page, total, number, date, index=0):
+    row = cand(page, total, index)
+    row["originalDocumentNumber"] = w(number)
+    row["documentDate"] = w(date)
+    return row
+
+
+sheet = [coupon(0, 25.0, "88", "2026-02-21"), coupon(0, 50.0, "79", "2026-01-25", 1),
+         coupon(0, 45.0, "98", "2026-01-22", 2), coupon(0, 25.0, "52", "2026-01-22", 3)]
+out, report = T.apply_tolls([dict(c) for c in sheet], {0: COUPON}, "5223100")
+check("nothing parses off the sheet", T.parse_tickets(COUPON), [])
+check("four coupons become one row", len(out), 1)
+check("summed to the sheet's true total", v(out[0], "originalTotal"), 145.00)
+check("clearingAmount follows it", v(out[0], "clearingAmount"), 145.00)
+check("the earliest date is kept", v(out[0], "documentDate"), "2026-01-22")
+check("every coupon number survives as a line item",
+      [li["description"]["value"] for li in out[0]["lineItems"]],
+      ["TOLLFARE 88", "TOLLFARE 79", "TOLLFARE 98", "TOLLFARE 52"])
+check("the row claims the page", R.page_span(out[0]), [0])
+check("summed from rows, not tickets", [r["source"] for r in report], ["rows"])
+check("and it says four rows were replaced", report[0]["rowsReplaced"], 4)
+
+print("\ncoupon-02  a row summed from rows is flagged for review, one summed from tickets is not")
+check("under the review UI's 0.5 cut", out[0]["originalTotal"]["confidence"], 0.45)
+check("the date too", out[0]["documentDate"]["confidence"], 0.45)
+check("and the line items", out[0]["lineItems"][0]["amount"]["confidence"], 0.45)
+parsed, _ = T.apply_tolls([cand(0, 45.0)], {0: P200}, "5223100")
+check("printed tickets are not capped", parsed[0]["originalTotal"]["confidence"], 0.9)
+
+print("\ncoupon-03  a coupon photocopied onto the sheet is still dropped by its number")
+# DT10-C_คูปองทางด่วน+ตารางประจำเดือน_p206.pdf is four distinct coupons, 30 each. The same sheet
+# with one coupon read twice must come back 90, not 120 -- the identity rule `parse_tickets` uses.
+twice = [coupon(0, 30.0, "091", "2026-07-23"), coupon(0, 30.0, "092", "2026-07-23", 1),
+         coupon(0, 30.0, "091", "2026-07-23", 2)]
+out, report = T.apply_tolls(twice, {0: COUPON}, "5223100")
+check("the duplicate is not counted", v(out[0], "originalTotal"), 60.00)
+check("two line items", len(out[0]["lineItems"]), 2)
+check("and the drop is reported", report[0]["copiesDropped"], 1)
+
+print("\ncoupon-04  the fallback refuses rather than state a wrong total")
+lone = coupon(0, 25.0, "88", "2026-02-21")
+out, report = T.apply_tolls([dict(lone)], {0: COUPON}, "5223100")
+check("a single toll row is left alone", report, [])
+check("so it keeps the number it read", v(out[0], "originalDocumentNumber"), "88")
+check("and its own confidence", out[0]["originalTotal"]["confidence"], 0.9)
+short = [coupon(0, 25.0, "88", "2026-02-21"), coupon(0, None, "79", "2026-01-25", 1)]
+check("a coupon with no amount stops the whole sum",
+      T.apply_tolls([dict(c) for c in short], {0: COUPON}, "5223100")[1], [])
+check("a sheet in another category is untouched",
+      T.apply_tolls([dict(c) for c in sheet], {0: COUPON}, "5211100")[1], [])
+
+print("\ncoupon-05  กรมทางหลวง's three-line heading is a toll page")
+# Printed over three lines on DT10-C…_p206.pdf: ใบรับค่าธรรมเนียม / ผ่านทางหลวงพิเศษ / ระหว่างเมือง.
+# The joined phrase this module used to carry could never have matched it -- the same defect
+# doctypes was fixed for on 2026-10-07.
+check("the first line alone is enough",
+      T.is_toll_page("ใบรับค่าธรรมเนียม\nผ่านทางหลวงพิเศษ\nระหว่างเมือง\nเลขที่ 091 ราคา 30"), True)
+check("the joined phrase still matches", T.is_toll_page("ใบรับค่าธรรมเนียมผ่านทางหลวงพิเศษ"), True)
+check("an ordinary receipt is not a toll page", T.is_toll_page(RECEIPT), False)
+
 print("\nshape-01  chunks with nothing to merge come back untouched")
 check("no toll pages", T.apply_tolls([cand(0)], {0: RECEIPT}, "5223100"), ([cand(0)], []))
 check("no candidates", T.apply_tolls([], {0: P200}, "5223100"), ([], []))

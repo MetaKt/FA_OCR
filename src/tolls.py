@@ -31,6 +31,13 @@ single value is honest:
 
 These were sent to FA on 2026-08-31 and are still unanswered; each is a single constant here.
 
+**A punch-card coupon sheet prints neither layout**, so until 2026-10-07 it came back as one bill
+per coupon -- four rows for one sheet, and the sheet's page printed four times in the evidence PDF.
+Those pages are summed from a third source: the reader's **own rows**, which already carry one
+coupon each with its printed number, amount and date. See `_tickets_from_candidates`. Everything
+such a row states is capped at `UNPARSED_CONFIDENCE`, under the review UI's threshold, because
+nothing checked the coupon count against the page.
+
 **Gated on the category**, and which categories those are is written down once, in
 data/category_rules.json as `"sumTollTickets": true`. Nothing is merged unless the request
 carried a category flagged that way; a clearing set filed under any other code keeps one row per
@@ -53,7 +60,14 @@ TOLL_FLAG = "sumTollTickets"
 
 # Who issues expressway tickets. EXAT's own tax id is checksum-valid and is the strongest of
 # these, but stage 1 drops or mangles it on some scans, so the printed names carry the detection.
-TOLL_MARKERS = ("ใบรับค่าผ่านทางพิเศษ", "ใบรับค่าธรรมเนียมผ่านทางหลวงพิเศษ",
+#
+# `ใบรับค่าธรรมเนียม` is deliberately the short form. It used to be the joined
+# `ใบรับค่าธรรมเนียมผ่านทางหลวงพิเศษ`, which กรมทางหลวง's motorway coupon prints over **three**
+# lines -- ใบรับค่าธรรมเนียม / ผ่านทางหลวงพิเศษ / ระหว่างเมือง -- so the joined phrase could never
+# match it and the page's only hope was `กรมทางหลวง` appearing somewhere else on the sheet. Same
+# defect `doctypes.HEADING_ROLES` was fixed for on 2026-10-07, in a second module. The short form
+# matches the long one too, so nothing is lost.
+TOLL_MARKERS = ("ใบรับค่าผ่านทางพิเศษ", "ใบรับค่าธรรมเนียม",
                 "การทางพิเศษแห่งประเทศไทย", "กรมทางหลวง", "TOLLFARE", "EXAT",
                 "ทางด่วนและรถไฟฟ้ากรุงเทพ")
 EXAT_TAX_ID = "0994000165421"
@@ -61,6 +75,14 @@ EXAT_TAX_ID = "0994000165421"
 # One marker is enough here, unlike certlink or slips. These phrases are the issuer's own name or
 # the form's title; nothing else in a clearing set says ใบรับค่าผ่านทางพิเศษ.
 MIN_MARKERS = 1
+
+# A row summed from the reader's own rows instead of from printed tickets is capped here, below
+# the review UI's `< 0.5` threshold, so a person always looks at it. On the local Typhoon path the
+# coupon sheet at P06690 p202 reads all four coupons correctly and then invents a fifth (เลขที่ 67,
+# ราคา 67): summed unflagged that is a confident 212 where the sheet is worth 145, and one
+# authoritative row hides the phantom where four visible rows let a reviewer count the sheet.
+# Gemini reads the same page right, but on one run. Confidence is only ever lowered (invariant 7).
+UNPARSED_CONFIDENCE = 0.45
 
 # Two layouts, both real. EXAT and กรมทางหลวง print flat text with `Receipt Running No :`; BEM
 # prints an HTML table whose first row is `No.`. The number is the ticket's identity in both.
@@ -138,6 +160,51 @@ def parse_tickets(transcript):
     return tickets
 
 
+def _value(candidate, field):
+    wrapped = candidate.get(field)
+    return wrapped.get("value") if isinstance(wrapped, dict) else wrapped
+
+
+def _tickets_from_candidates(owners):
+    """The coupons as the reader already read them, for a layout `parse_tickets` cannot parse.
+
+    A punch-card coupon sheet prints `เลขที่` and `ราคา` per coupon -- neither the EXAT flat text
+    nor the BEM table -- so nothing parses and the sheet was left as one row per coupon. But the
+    reader had already done the hard part: on `DT10-A…_p202.pdf` it returned the four coupons as
+    four rows, 25/50/45/25 at เลขที่ 88/79/98/52, which is the ground truth of 145 baht this
+    project has carried since 2026-09-03. Only the **grouping** was missing. Summing those rows
+    runs the merge below unchanged and needs no third regex for a layout nobody has measured.
+
+    Identity is still the printed number, so a coupon photocopied onto the sheet collapses exactly
+    as a photocopied ticket does. A row with no number counts as its own coupon rather than being
+    dropped: here the number only spots duplicates, where in `parse_tickets` it is what finds the
+    amount.
+
+    Refuses in two cases, because one wrong total is worse than several visible rows:
+
+      a lone row      there is nothing to sum, and rewriting it would strip the document number
+                      and the VAT split that an ordinary single toll receipt had read correctly
+      a missing amount    a short total reads exactly as authoritative as a right one
+    """
+    if len(owners) < 2:
+        return []
+    tickets, seen = [], set()
+    for candidate in owners:
+        amount = _value(candidate, "originalTotal")
+        if not isinstance(amount, (int, float)) or isinstance(amount, bool):
+            return []
+        ref = _value(candidate, "originalDocumentNumber")
+        ref = str(ref).strip() if ref is not None else ""
+        if ref and ref in seen:
+            continue
+        seen.add(ref)
+        # `vatIncluded` is None rather than False: the merge below states no VAT either way, and a
+        # coupon sheet prints no tax line to read one off. Nothing reads this key.
+        tickets.append({"ref": ref, "amount": float(amount), "vatIncluded": None,
+                        "date": _value(candidate, "documentDate")})
+    return tickets
+
+
 def ticket_images(transcript):
     """How many ticket images the page carries, photocopies included.
 
@@ -164,12 +231,12 @@ def _cell(value, confidence=0.9):
     return {"value": value, "confidence": confidence}
 
 
-def _line_item(ticket):
+def _line_item(ticket, confidence=0.9):
     """One ticket as a line item. Its running number is the only place the detail survives."""
-    return {"description": _cell(f"TOLLFARE {ticket['ref']}"),
+    return {"description": _cell(f"TOLLFARE {ticket['ref']}".strip(), confidence),
             "quantity": _cell(None, 1.0), "unit": _cell(None, 1.0),
             "unitPrice": _cell(None, 1.0), "discount": _cell(None, 1.0),
-            "amount": _cell(ticket["amount"])}
+            "amount": _cell(ticket["amount"], confidence)}
 
 
 def applies(category):
@@ -210,22 +277,32 @@ def apply_tolls(candidates, transcripts, category, page_field="chunkPageIndex"):
                 if ticket["ref"] not in seen:
                     seen.add(ticket["ref"])
                     tickets.append(ticket)
-        if not tickets:
-            # Every page in the run was unreadable. Leave whatever the model made of them; the
-            # degeneracy log already says the pages could not be read.
-            continue
 
         owners = [c for c in candidates if c.get(page_field) in run]
         if not owners:
             continue
+
+        parsed = bool(tickets)
+        if not parsed:
+            # No layout this module can parse -- a punch-card coupon sheet. The reader has already
+            # split the coupons into rows of its own, so sum those.
+            tickets = _tickets_from_candidates(owners)
+        if not tickets:
+            # Nothing readable from either source. Leave whatever the model made of the run; the
+            # degeneracy log already says the pages could not be read.
+            continue
+
         base = dict(owners[0])
         total = round(sum(t["amount"] for t in tickets), 2)
         dates = sorted(t["date"] for t in tickets if t["date"])
+        # Everything the merged row states is capped when the coupons came from the reader's rows
+        # rather than from printed tickets. See UNPARSED_CONFIDENCE.
+        stated = 0.9 if parsed else UNPARSED_CONFIDENCE
 
         base["_pages"] = sorted(set(run) | {p for c in owners for p in R.page_span(c, page_field)})
         base[page_field] = run[0]
-        base["originalTotal"] = _cell(total)
-        base["clearingAmount"] = _cell(total)
+        base["originalTotal"] = _cell(total, stated)
+        base["clearingAmount"] = _cell(total, stated)
         # No honest single value: a run can mix VAT-inclusive and non-VAT tickets on one page.
         base["amountBeforeVat"] = _cell(None, 0.0)
         base["vat"] = _cell(None, 0.0)
@@ -233,8 +310,8 @@ def apply_tolls(candidates, transcripts, category, page_field="chunkPageIndex"):
         # Each ticket has its own number; one field cannot carry them, so none of them goes in it.
         base["originalDocumentNumber"] = _cell(None, 0.0)
         base["documentBookNumber"] = _cell(None, 0.0)
-        base["documentDate"] = _cell(dates[0]) if dates else _cell(None, 0.0)
-        base["lineItems"] = [_line_item(t) for t in tickets]
+        base["documentDate"] = _cell(dates[0], stated) if dates else _cell(None, 0.0)
+        base["lineItems"] = [_line_item(t, stated) for t in tickets]
         base["evidence"] = [e for c in owners for e in (c.get("evidence") or [])]
         # `regions` is deliberately NOT set here. This runs before `regions.attach_regions`, which
         # rebuilds it from `_pages` for every candidate -- so the merged row cannot end up
@@ -244,9 +321,9 @@ def apply_tolls(candidates, transcripts, category, page_field="chunkPageIndex"):
         consumed.update(id(c) for c in owners)
         merged_out.append(base)
         report.append({"pages": run, "tickets": len(tickets), "total": total,
-                       "rowsReplaced": len(owners),
-                       "copiesDropped": sum(ticket_images(transcripts[p]) for p in run)
-                       - len(tickets)})
+                       "rowsReplaced": len(owners), "source": "tickets" if parsed else "rows",
+                       "copiesDropped": (sum(ticket_images(transcripts[p]) for p in run)
+                                         - len(tickets)) if parsed else len(owners) - len(tickets)})
 
     if not merged_out:
         return candidates, []
