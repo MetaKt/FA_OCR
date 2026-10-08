@@ -117,7 +117,7 @@ These documents name two parties, and every name, address, tax ID and branch on 
 The SELLER is the shop or person who was paid. Its details are usually in the letterhead at the top. They go in sellerName, sellerAddress, sellerTaxId, sellerBranch.
 The BUYER is whoever the document was issued to. Its details sit under a customer heading -- ลูกค้า, นามลูกค้า, นามผู้ซื้อ, ที่อยู่ผู้ซื้อ, รหัสลูกค้า, CUSTOMER. They go in buyerName, buyerAddress, buyerTaxId, buyerBranch.
 
-Our own company is บริษัท ทีม คอนซัลติ้ง เอนจิเนียริ่ง แอนด์ แมเนจเมนท์ จำกัด (มหาชน), TEAM Consulting Engineering and Management, tax ID 0107561000030. We buy, we never sell. If you see that name, or anything close to it, or that tax ID, it is the BUYER. Put it in the buyer fields and never in a seller field. A สาขา or สำนักงานใหญ่ printed beside it is buyerBranch, not sellerBranch.
+Our own company is บริษัท ทีม คอนซัลติ้ง เอนจิเนียริ่ง แอนด์ แมเนจเมนท์ จำกัด (มหาชน) สำนักงานใหญ่, TEAM Consulting Engineering and Management, tax ID 0107561000030. We buy, we never sell. If you see that name, or anything close to it, or that tax ID, it is the BUYER. Put it in the buyer fields and never in a seller field. A สาขา or สำนักงานใหญ่ printed beside it is buyerBranch, not sellerBranch.
 
 Do not assume the buyer is us. Copy whatever the customer block actually says: some receipts are issued to an employee by name, and that name is the correct buyerName. Our name is there to tell you which side of the document you are reading, not to be filled in when it is absent.
 
@@ -473,7 +473,7 @@ name and given none, returned the *seller's* address instead).
 """
 
 BUYER_IDENTITY = {
-    "Name": "บริษัท ทีม คอนซัลติ้ง เอนจิเนียริ่ง แอนด์ แมเนจเมนท์ จำกัด (มหาชน)",
+    "Name": "บริษัท ทีม คอนซัลติ้ง เอนจิเนียริ่ง แอนด์ แมเนจเมนท์ จำกัด (มหาชน) สำนักงานใหญ่",
     "Address": "151 ถนนนวลจันทร์ แขวงนวลจันทร์ เขตบึงกุ่ม กรุงเทพมหานคร 10230",
     "TaxId": BUYER_TAX_ID,
     "Branch": "สำนักงานใหญ่",

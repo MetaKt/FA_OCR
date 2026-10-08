@@ -342,6 +342,30 @@ and how often FA runs a batch, not chunk size.
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-10-08 (TEAM is named the way the webapp stores it)
+
+- **`buyerName` now carries สำนักงานใหญ่.** The webapp's `R-BUYER-001` compares the field against its
+  stored identity for TEAM, whose name ends in สำนักงานใหญ่. We were reading the branch off the page
+  into `buyerBranch` and leaving the name without it, so bills **correctly** addressed to TEAM failed
+  the rule and the preparer had to append it by hand — the workaround recorded on 2026-09-30, where
+  the owner chose no migration on their side.
+- **Both halves move together**: the prompt sentence that tells the model which side of the document
+  it is reading, and `BUYER_IDENTITY`, which is what fills the field when the page does not name us.
+  Written in two places because they answer two different questions; the tax id is still the one that
+  settles identity, and it is unchanged.
+- `buyerBranch` is untouched — a สาขา or สำนักงานใหญ่ printed beside the name still goes there as well.
+- **This will score worse on the golden key, and that is expected, not a regression.** Measured in
+  `data/golden/golden.json`: **31 of 32** `buyerName` answers are the name *without* สำนักงานใหญ่ (the
+  32nd is the English `… PCL. (Head Office)`), because the key records what the page prints. So the
+  field can lose up to 31 of 648 — about 4.8 points, far outside the ±9-field churn band — while being
+  *right* for the webapp. **Do not attribute a drop on the next run to anything else before checking
+  this field.** Whoever re-scores should decide then whether the key or the rule is the thing to move.
+- **It also sits against the prompt's own instruction two lines below it** — *copy whatever the
+  customer block actually says*. The suffix is now asserted from `BUYER_IDENTITY` rather than read, so
+  this is the webapp's identity string winning over the document. That is the trade the 2026-09-30
+  entry chose by hand; this only moves it off the preparer.
+- 525 checks pass.
+
 ### 2026-10-07 (the Gemini read is asked again when its transcript loops)
 
 - **A coupon sheet came back "อ่านครบ · สร้างบิล 0 ใบ", and the cause was the degeneracy guard, not
