@@ -102,7 +102,21 @@ def _token():
 AUTH_TOKEN, AUTH_TOKEN_SOURCE = _token()
 
 # --- limits -----------------------------------------------------------------------------------
+# In-flight requests, per reader, because the two are bounded by different things.
+#
+# The local reader holds a GPU: one stream measured 5351 MiB of 8151 on this laptop (2026-09-02), so
+# a second stream is a gamble on a card this size and 1 is the honest value. The 5090 run of
+# 2026-09-25 showed VRAM flat from 1 to 8 streams -- Ollama loads the weights once and only the KV
+# cache is per-slot -- so this ceiling is about *this* card, not about the design. Raise it on a
+# bigger box, where the measured operating point was 4.
 MAX_CONCURRENT = _int("MAX_CONCURRENT", 1)
+# The Gemini reader holds no GPU at all: the page is read at Google, and what runs here is
+# rasterising, the degeneracy check and the guards -- CPU and host memory. So the limit is the
+# network and the memory held by pages already drawn, not VRAM, and it is wrong for it to inherit a
+# number chosen for an 8 GB card. `pipeline.run` rasterises a whole chunk up front
+# (`list(load_pages(...))`), so each in-flight request holds its pages: ~6.75 MB per page at
+# TARGET_DIM=1500, i.e. ~95 MB for a 14-page chunk, ~380 MB across four.
+MAX_CONCURRENT_GEMINI = _int("MAX_CONCURRENT_GEMINI", 4)
 MAX_BODY_MB = _int("MAX_BODY_MB", 40)
 MAX_BODY_BYTES = MAX_BODY_MB * 1024 * 1024
 

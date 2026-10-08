@@ -203,12 +203,13 @@ The IP moved twice today (`.61.45` -> `.253.49` -> `.54.43`). A bind failure tha
 check `Get-NetIPAddress` before killing processes.
 
 ### Next, in order
-1. **phase 07 capacity** — **chunk size and concurrency are both settled now.** Chunks are ≤ 7 pages
-   (their code), and the 5090 measurement on 2026-09-25 gives ~17 pages/min with **4 in flight as
-   the operating point**. Two things remain: **raise `MAX_CONCURRENT` from 1 to 4**, which is the
-   only thing standing between that measurement and real throughput, and **ask FA how often a batch
-   is run and how many sets arrive together** — the last number the server spec needs. Sizing is
-   now a question of *how many* GPUs, not how big: the card is compute-bound at 20.7 GB of 32.
+1. **phase 07 capacity** — **one question left: ask FA how often a batch is run and how many sets
+   arrive together.** That is the last number the server spec needs. Sizing is a question of *how
+   many* GPUs, not how big: the card is compute-bound at 20.7 GB of 32, so scale out, not up.
+   **The concurrency raise is done for the reader that could take it** (2026-10-08):
+   `MAX_CONCURRENT_GEMINI=4`, while local stays at **1** because one stream is 5351 MiB of this
+   laptop's 8151. Raising *local* to the 5090's measured operating point of 4 is a one-line env
+   change **on hardware that has the VRAM for it** — it is not a code change and not open work.
 2. ~~Run migrations `0035` and `0036`~~ — **applied to the live DB 2026-09-29** with the owner's
    approval; a dry run afterwards reports nothing pending.
 3. **Correct `handover/README.md`**: it promises we normalise `5-122-100`. Since 2026-09-29 the
@@ -295,7 +296,7 @@ Still outstanding:
 | Lao support, 95% accuracy gate | dropped by the user |
 | 5-minute worker lease | **superseded → 900 s**, plus a 660 s client abort, confirmed 2026-08-28 |
 | ≤ 40 MB / 40-page chunks | **not ours.** `prepareSource` splits **every** PDF to `LOCAL_VISION_MAX_PAGES = 7`, whatever the reader — corrected 2026-10-08 |
-| 300 pages per job, 5 concurrent | **not superseded.** Ours is `MAX_CONCURRENT=1` |
+| 300 pages per job, 5 concurrent | **not superseded.** Ours is `MAX_CONCURRENT=1` for the local reader, 4 for Gemini (2026-10-08) |
 
 `serving/config.py` used to call a 7-page chunk "their ceiling", and that was **retracted in error
 on 2026-09-02**. Nothing they *sent* said it; their code said it all along and still does —
@@ -307,10 +308,16 @@ problem. What is still open there is concurrency and how often FA runs a batch, 
 `split(original, LOCAL_VISION_MAX_PAGES)` unconditionally — there is no provider branch in it, so the
 Gemini path is cut at 7 as well. This is not free: **the cut lands wherever it lands**, and a file of
 (receipt, ID card) pairs whose pair straddles it has the two halves read in different requests, where
-nothing can pair them. See the 2026-10-08 entries. Raising it is **one change with `MAX_CONCURRENT`**,
-never alone — Gemini runs 15.4–18.1 s/page through our server, so 20 pages ≈ 360 s inside the 600 s
-deadline, but two such chunks queued against `MAX_CONCURRENT=1` is ~720 s, past the **660 s** client
-abort (`FALLBACK_TIMEOUT_MS` in `localVisionProvider.ts`, no env override set).
+nothing can pair them. **Fixed the same day**: `prepareSource` now asks `maxPagesFor(provider)` —
+local 7, `gemini_checked` **14**. See the 2026-10-08 entries.
+
+**"Raising it is one change with `MAX_CONCURRENT`" was also written here today, and is wrong.** A
+request with no slot is refused **immediately** with a retryable **429 `MODEL_BUSY`**, not queued, and
+`RETRYABLE_STATUSES` in `localVisionProvider.ts` already includes 429 — so a second chunk is turned
+away in milliseconds and retried later. It never waits out a predecessor, so the **660 s** client abort
+(`FALLBACK_TIMEOUT_MS`, no env override set) bounds **one** chunk, never a queue of them. The two
+limits are independent, and each is now set from what actually bounds it: the chunk by the 600 s
+deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory for Gemini.
 
 ---
 
@@ -349,6 +356,54 @@ abort (`FALLBACK_TIMEOUT_MS` in `localVisionProvider.ts`, no env override set).
 ## Changelog
 
 Newest first. **Add an entry whenever behaviour changes.**
+
+### 2026-10-08 (the chunk and the slot now follow the reader, because they are bounded by different things)
+
+- **A 10-page file of five (ใบรับเงิน, บัตรประชาชน) pairs is now read in one request, so no pair is cut.**
+  `prepareSource` asks `maxPagesFor(providerFrom(deps))` instead of the flat 7: **local stays 7**,
+  `gemini_checked` is **14**. Verified against the live setting and the real file with a read-only
+  script, no page sent anywhere: `reader gemini_checked · maxPages 14 · chunks 1 · pages 1-10`. It was
+  two chunks, 1–7 and 8–10, which is what orphaned the fourth ID card this morning.
+- **The cut can never be made safe in general, and that is worth stating plainly.** It happens before
+  anything is read, so it lands wherever it lands; to avoid cutting through a document you would have
+  to know where documents start, which is what reading tells you. The only honest aim is to cut **less
+  often**, and a file that fits one request is never cut at all.
+- **14, not 20, and the margin is the retry rather than the average.** Gemini runs 15.4–18.1 s/page
+  through this server (measured from this machine's own `extractions` rows), so 14 × 18 ≈ 250 s against
+  the 600 s deadline. A page whose transcript loops is read up to three times (`GEMINI_RETRY_READS`),
+  ~120 s rather than ~18 s, and **three** such pages in one chunk still lands near 550 s. At 20 pages
+  **two** bad pages already breach, and a breach costs the whole chunk.
+- **Checked against `MAX_BODY_MB = 40`, which refuses terminally rather than retrying.** The real
+  corpus runs 0.23–0.93 MB/page, so 14 pages is ~13 MB at the worst page observed — about 3× headroom.
+  Doubling the chunk doubles its bytes, so this is the number to re-check before raising it again.
+- **`MAX_CONCURRENT` is now per reader: `MAX_CONCURRENT` (local, 1) and `MAX_CONCURRENT_GEMINI` (4).**
+  One number for both meant the Gemini path inherited a ceiling chosen for an 8 GB card. The local
+  reader holds the GPU — one stream was 5351 MiB of 8151 on this laptop — while the Gemini reader holds
+  **none**: the page is read at Google and only rasterising, the degeneracy check and the guards run
+  here. The pools are separate rather than one larger pool so that **a local request can never be
+  crowded out by Gemini traffic**. `serving/app.py` keys them off `config.READERS`, so a reader added
+  without a limit of its own fails at import rather than with a `KeyError` on the first request.
+  Confirmed live: `/health` reports `maxConcurrent 1`, `maxConcurrentGemini 4`.
+- **The memory that bounds the Gemini pool is host, not VRAM.** `pipeline.run` rasterises a whole chunk
+  up front (`list(load_pages(...))`), so each in-flight request holds its pages: ~6.75 MB per page at
+  `TARGET_DIM=1500`, ~95 MB for a 14-page chunk, ~380 MB across four.
+- **"Chunk size and concurrency are one change" — said earlier today, and wrong.** A request with no
+  slot is refused **immediately** with a retryable **429 `MODEL_BUSY`** (`RETRYABLE_STATUSES` in
+  `localVisionProvider.ts` includes it), not queued. So a second chunk is turned away in milliseconds
+  and retried later; it never waits out a predecessor and never reaches the 660 s abort. The two are
+  independent, and the 660 s figure constrains **one** chunk, not a queue of them.
+- **`scripts/check-chunk-split.mts`** (webapp, new): says how the reader in force would cut a document
+  already on disk, reading the live `app_settings.aiProvider` and calling `splitPdf` only. Read-only
+  and model-free, so the question "how will this file be cut?" costs nothing and ships no ID card
+  anywhere to answer it.
+- `eval` **525 pass**, webapp **1,794 pass** (+4). One existing webapp test asserted `gemini_checked`
+  still split at seven; its real subject was the `x-reader` header and the span was a secondary claim,
+  now corrected rather than deleted.
+- **Deployed**: both servers restarted through `start-local.ps1` (the only way the model server keeps
+  its `GEMINI_*`), `/health` confirming the two pools.
+- **Still true, and the reason the morning's work stands:** a file longer than 14 pages is still cut,
+  so a pair can still straddle a seam. The difference is that it happens far less often, and when it
+  does the move repairs it with no further answer.
 
 ### 2026-10-08 (webapp: the re-read now keeps the roles it is best placed to see)
 

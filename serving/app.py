@@ -38,8 +38,17 @@ app = FastAPI(title="ADV Clear — bill extraction", version="1.0.0",
 
 # Bounds in-flight inference. Anything beyond it is refused immediately rather than queued:
 # a request that waits 4 minutes for a slot then runs into the deadline has consumed a worker
-# lease to produce a 504. On 8 GB the honest value is 1.
-_slots = asyncio.Semaphore(config.MAX_CONCURRENT)
+# lease to produce a 504. The caller treats the 429 as retryable and comes back.
+#
+# One pool per reader, because they are bounded by different things and sharing a number meant the
+# Gemini path inherited a ceiling chosen for an 8 GB card. The local reader holds the GPU; the
+# Gemini reader holds none -- the page is read at Google and only rasterising and the guards run
+# here. A local request can therefore never be crowded out by Gemini traffic, which is the other
+# half of why they are separate rather than one larger pool.
+# Keyed off config.READERS, so a reader added without a limit of its own fails at import rather than
+# with a KeyError on the first request that happens to use it.
+_slot_limits = {"local": config.MAX_CONCURRENT, "gemini": config.MAX_CONCURRENT_GEMINI}
+_slots = {reader: asyncio.Semaphore(_slot_limits[reader]) for reader in config.READERS}
 
 ACCEPTED = ("application/pdf", "image/png", "image/jpeg", "image/jpg",
             "application/octet-stream")
@@ -79,9 +88,9 @@ async def _startup():
             f"inference. Copy the file over and set $env:CONTRACT_SCHEMA to its path.")
     for tag in (config.STAGE1_MODEL, config.STAGE2_MODEL):
         _model_versions[tag] = config.model_version(tag)
-    log.info("ready backend=%s stage1=%s stage2=%s max_concurrent=%d deadline=%ds",
+    log.info("ready backend=%s stage1=%s stage2=%s max_concurrent=local %d/gemini %d deadline=%ds",
              config.MODEL_BACKEND, config.STAGE1_MODEL, config.STAGE2_MODEL,
-             config.MAX_CONCURRENT, config.INFERENCE_DEADLINE_S)
+             config.MAX_CONCURRENT, config.MAX_CONCURRENT_GEMINI, config.INFERENCE_DEADLINE_S)
     # Said at boot rather than discovered on the first Gemini request. Never the key itself.
     unready = config.gemini_unready()
     log.info("reader default=%s gemini=%s", config.READER,
@@ -117,6 +126,7 @@ async def health():
             "status": "unhealthy", "reason": f"model(s) not pulled: {', '.join(missing)}"})
     return {"status": "ok", "stage1": config.STAGE1_MODEL, "stage2": config.STAGE2_MODEL,
             "maxConcurrent": config.MAX_CONCURRENT,
+            "maxConcurrentGemini": config.MAX_CONCURRENT_GEMINI,
             "inferenceDeadlineSeconds": config.INFERENCE_DEADLINE_S}
 
 
@@ -222,13 +232,14 @@ async def extract(request: Request):
                      f"{len(body)} bytes exceeds the {config.MAX_BODY_MB} MB limit",
                      False, request_id)
 
-    if _slots.locked():          # locked() is True exactly when no permits remain
-        log.info("id=%s 429 all %d slot(s) busy", request_id, config.MAX_CONCURRENT)
+    slots, limit = _slots[reader], _slot_limits[reader]
+    if slots.locked():           # locked() is True exactly when no permits remain
+        log.info("id=%s 429 all %d %s slot(s) busy", request_id, limit, reader)
         return _fail(429, "MODEL_BUSY",
-                     f"all {config.MAX_CONCURRENT} inference slot(s) in use", True, request_id)
+                     f"all {limit} {reader} inference slot(s) in use", True, request_id)
 
     deadline = Deadline(config.INFERENCE_DEADLINE_S)
-    async with _slots:
+    async with slots:
         try:
             # The pipeline is blocking (sync httpx into Ollama). Off the event loop, or /health
             # stops answering for the whole of a four-minute extraction.
