@@ -342,6 +342,58 @@ and how often FA runs a batch, not chunk size.
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-10-08 (webapp: the ID card was in the bill, and the rule still said it was missing)
+
+- **The owner moved a สำเนาบัตรประชาชน onto its ใบรับเงิน and `R-LABOUR-ID-5122100` went on failing.**
+  The move was right and could not have helped: `evidence.move` writes `bill_id` and `sort_order` only,
+  so the page arrived carrying the one role it had ever had, `primary`. **No `id_document` row existed
+  for that page anywhere** — and `evaluateBill.required_evidence` reads exactly those rows.
+- **The cause is the 7-page chunk boundary, and it is ours.** `Sample_ใบรับเงิน_5ชุด.pdf` is 10 pages —
+  five (ใบรับเงิน, บัตรประชาชน) pairs — and a local read splits at `LOCAL_VISION_MAX_PAGES = 7`. Pages
+  **0–6** and **7–9** went out as separate requests, so the receipt on page 6 and its card on page 7 were
+  never in the same chunk and **personlink could not fold them**. Measured in the live DB: the cards on
+  pages 1, 3, 5 and 9 all carry `id_document`; page 7 carries `primary` alone. One seam, one miss.
+  **Not fixed** — the split is untouched — but it is why a correction has to exist, and it will recur on
+  any set whose pairs straddle a multiple of 7.
+- **A re-read cannot repair it either, which was the second surprise.** The move queues `extract_bill`
+  and it ran (two extractions, seconds after the move), but `persistBillExtraction` rewrites the bill's
+  read values and **never touches `bill_evidence`**. Roles are frozen at the first read, permanently.
+- **`evidence.setRoles` — a person may now say what a page is**, offered in two places from one action:
+  inside ย้าย (a page is moved because the grouping was wrong, and a page grouped wrongly was usually
+  described wrongly too), and on its own, because the pages that most need correcting — the
+  **กรมทางหลวง coupons of 2026-10-07** — are already on the right bill and never move. Their only escape
+  had been to sign an exception stating the bill has no receipt, which is false.
+- **It rides inside the move's payload, not as a second request.** The move calls `markUnconfirmed`,
+  which bumps **both** bills' versions, so a follow-up call would carry a stale `expectedVersion` and be
+  refused every time. One action, one transaction.
+- **Six roles are settable, not nine, and this is the load-bearing restriction.**
+  `exceptionService.evidenceOptionsFor` selects approval evidence on `approval_document` and `other`, so
+  typing either onto any page would undo 2026-10-04, where the bill's own pages stopped being offered
+  because *every exception signed in testing pointed at the bill itself*. **`other` is the obvious thing
+  to click when unsure** — so this is an ordinary mislabel granting approval standing, not an attack.
+  `primary` is out for a different reason: it is not a claim about the document, it records that the
+  reader built the bill from that page. Refused by the contract's enum and again on the rows.
+- **The answer is the page's whole truth, not a delta**, so one call both adds a role the reader missed
+  and removes one it invented. Adding costs **two** inserts: `bill_evidence` is UNIQUE on
+  `source_region_id`, so each role owns a region — which is how the reader writes them, and why the
+  viewer and the evidence PDF (both grouping by file+page) show no extra page.
+- **Migration `0040` records who answered.** Null is the reader's own role, which a re-read may replace;
+  an address is a person's, which it must not. `attachSourceEvidence` fills it too, from the file's
+  owner — แนบไฟล์'s role is typed by a person, and leaving it null would license the same overwrite.
+  **Nothing reads the column yet.** It exists so that teaching the re-read to rewrite roles — the proper
+  fix for how this arose — does not erase people's answers on its way past.
+- **It queues `revalidate_bill`, never a re-read**: the point of the answer is that it overrules the
+  reader. A move carrying one revalidates directly as well, rather than waiting on its own re-read,
+  because the person pressed ย้าย precisely to make a rule stop asking.
+- **Verified in the browser on `P0002-6907-0011`**, the bill that started this: checklist 1/2 → **2/2**,
+  สำเนาบัตรประชาชน **แนบแล้ว**, `R-LABOUR-ID-5122100` gone from the failures, the page listed as
+  หน้าบิล / สำเนาบัตรประชาชน, `primary` untouched, the audit carrying both sides, and the bill back to
+  unconfirmed as changed evidence should leave it. Webapp **1,783 tests pass** (+23), typecheck clean,
+  `0040` applied to the **local** DB.
+- **A running `next dev` does not pick this up** — workspace package changes (`@adv/contracts`,
+  `@adv/db`) do not hot-reload, and the organizer rendered without the new button until the server was
+  restarted. Worth remembering before concluding a webapp change did not work.
+
 ### 2026-10-08 (TEAM is named the way the webapp stores it)
 
 - **`buyerName` now carries สำนักงานใหญ่.** The webapp's `R-BUYER-001` compares the field against its
