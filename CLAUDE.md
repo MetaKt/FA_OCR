@@ -294,15 +294,23 @@ Still outstanding:
 |---|---|
 | Lao support, 95% accuracy gate | dropped by the user |
 | 5-minute worker lease | **superseded → 900 s**, plus a 660 s client abort, confirmed 2026-08-28 |
-| ≤ 40 MB / 40-page chunks | **not ours.** Their code splits to `LOCAL_VISION_MAX_PAGES = 7` whenever the provider is local; 40 pages is the Gemini path |
+| ≤ 40 MB / 40-page chunks | **not ours.** `prepareSource` splits **every** PDF to `LOCAL_VISION_MAX_PAGES = 7`, whatever the reader — corrected 2026-10-08 |
 | 300 pages per job, 5 concurrent | **not superseded.** Ours is `MAX_CONCURRENT=1` |
 
 `serving/config.py` used to call a 7-page chunk "their ceiling", and that was **retracted in error
 on 2026-09-02**. Nothing they *sent* said it; their code said it all along and still does —
-`LOCAL_VISION_MAX_PAGES = 7`, applied only when the provider is local. **A local chunk is ≤ 7
-pages**, so 7 × 57.1 s ≈ 400 s already fits the 600 s deadline on this laptop and the 40-page sizing
-in `plan/07-capacity.md` section 1 was never our problem. What is still open there is concurrency
-and how often FA runs a batch, not chunk size.
+`LOCAL_VISION_MAX_PAGES = 7`. **A chunk is ≤ 7 pages**, so 7 × 57.1 s ≈ 400 s already fits the 600 s
+deadline on this laptop and the 40-page sizing in `plan/07-capacity.md` section 1 was never our
+problem. What is still open there is concurrency and how often FA runs a batch, not chunk size.
+
+**"applied only when the provider is local" was wrong, corrected 2026-10-08.** `prepareSource` calls
+`split(original, LOCAL_VISION_MAX_PAGES)` unconditionally — there is no provider branch in it, so the
+Gemini path is cut at 7 as well. This is not free: **the cut lands wherever it lands**, and a file of
+(receipt, ID card) pairs whose pair straddles it has the two halves read in different requests, where
+nothing can pair them. See the 2026-10-08 entries. Raising it is **one change with `MAX_CONCURRENT`**,
+never alone — Gemini runs 15.4–18.1 s/page through our server, so 20 pages ≈ 360 s inside the 600 s
+deadline, but two such chunks queued against `MAX_CONCURRENT=1` is ~720 s, past the **660 s** client
+abort (`FALLBACK_TIMEOUT_MS` in `localVisionProvider.ts`, no env override set).
 
 ---
 
@@ -341,6 +349,52 @@ and how often FA runs a batch, not chunk size.
 ## Changelog
 
 Newest first. **Add an entry whenever behaviour changes.**
+
+### 2026-10-08 (webapp: the re-read now keeps the roles it is best placed to see)
+
+- **A bill is re-read after its evidence changed, which means the model is shown exactly that bill's
+  pages and nothing else** — the one condition under which a stapled ID card is obviously the receipt's.
+  `persistBillExtraction` replaced the bill's *values* and left `bill_evidence` untouched, so that
+  answer was thrown away and a role written at the first read stood for good.
+- **This is what made the morning's fix need a person at all.** The move already queued a re-read, the
+  re-read already saw the card with its receipt, and its `id_document` went in the bin. With this, the
+  move alone fixes it and `evidence.setRoles` becomes the override rather than the only route.
+- **Four things it deliberately will not do:**
+  - **`primary` is never written or removed** — bill membership belongs to move, split and merge. The
+    reader is handed the pages; it does not decide which pages the bill is made of.
+  - **`approval_document` and `other` are never withdrawn.** `exceptionService.evidenceOptionsFor`
+    selects on exactly those two, so a signed exception may be standing on one of those rows.
+  - **A row carrying `role_set_by_email` is never touched, in either direction** — not withdrawn, and
+    not re-added once a person removed it. This is what `0040` was for, landed hours earlier.
+  - **If the bill's pages changed while the model was answering**, the roles are left alone and the next
+    re-read settles them. The values are still taken: they came from pages that were its own when asked.
+- **The page mapping is recomputed from the bill's own evidence rows**, not carried in the payload,
+  because that is what `providerWorkCoordinator` derived it from. It **cannot** reuse `persistChunk`'s
+  `sourcePageStart + chunkPageIndex` arithmetic — a bill's pages are contiguous only until the first
+  move leaves a gap.
+- **Verified against the live local stack, not only in tests.** The hand-set role on `P0002-6907-0011`
+  was deleted to restore exactly what the reader had left, an `extract_bill` task was queued as a move
+  writes it, and the real worker and Gemini did the rest: **`id_document` appeared on the card page by
+  itself** with `role_set_by_email` null, the checklist went to **2/2**, `R-LABOUR-ID-5122100` cleared,
+  and **every figure on the bill came back byte-identical** (seller, 5,154.64 / 154.64 / 5,000.00,
+  2026-07-24) — so a re-read is not a coin flip on the money here.
+- Webapp **1,790 tests pass** (+7), typecheck and lint clean.
+- **The seam itself is untouched and will keep happening.** A 10-page file of five (receipt, ID card)
+  pairs is still cut 7/3, so pair 4 still comes out as a one-page bill plus a stray on the next bill —
+  the difference is that moving the page now repairs it with no further answer. **Making the file come
+  out as 5 bills of 2 pages on the first read needs the chunk size to follow the reader**, measured
+  below and not done.
+- **Measured while deciding not to do it:** `prepareSource` cuts **every** PDF at
+  `LOCAL_VISION_MAX_PAGES = 7` with **no provider check** — this file's note that the 7 applies "only
+  when the provider is local" **is wrong**, and has been corrected in the Contract section. Gemini
+  through our server runs **15.4–18.1 s/page** on multi-page chunks (from this machine's own
+  `extractions` rows), so ~20 pages ≈ 360 s against the 600 s deadline. The blocker is not the deadline
+  but **`MAX_CONCURRENT = 1`**: two 20-page chunks queued back to back is ~720 s, past the webapp's
+  **660 s** client abort (`FALLBACK_TIMEOUT_MS`). So the chunk size and the concurrency raise are one
+  change, not two — which is already first on *Next, in order*.
+- **Also found, for whoever deploys:** the worker tick declares `maxDuration = 60` while a 7-page read
+  takes 127 s. It works here only because `next dev` ignores it; on Vercel the function would be killed
+  mid-read.
 
 ### 2026-10-08 (webapp: the ID card was in the bill, and the rule still said it was missing)
 
