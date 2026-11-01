@@ -96,7 +96,7 @@ before anything is sent.
 | `src/personlink.py` | ID card + ใบรับเงิน — cross-check, fold, fill the payee's ID |
 | `src/slips.py` | bank transfer slips — detect, fold on amount match, tag the role |
 | `src/tolls.py` | expressway tickets — parse, drop photocopies, sum a trip into one row |
-| `src/doctypes.py` | printed heading -> `evidence[].role` (receipt / tax_invoice / cash_bill) |
+| `src/doctypes.py` | printed heading -> `evidence[].role` (receipt / tax_invoice / cash_bill); a printed สำเนา caps confidence |
 | `src/payee.py` | `payeeType` — company / individual (ภ.ง.ด.53 vs ภ.ง.ด.3), from sellerName + sellerTaxId |
 | `src/docdate.py` | a `documentDate` year the set cannot have — day and month kept, confidence capped at 0.45 |
 | `src/gemini_reader.py` | Gemini as the reader (REST, no SDK); nothing after the reading lives here |
@@ -104,7 +104,7 @@ before anything is sent.
 | `serving/pipeline.py` | the orchestration above; the only place stages are wired |
 | `serving/config.py` | every knob, all from env; nothing else reads `os.environ` |
 | `data/category_rules.json` | per-category prompt additions, keyed by account code |
-| `eval/test_*.py` | 525 CPU-only checks — no GPU, no server, no network |
+| `eval/test_*.py` | 541 CPU-only checks — no GPU, no server, no network |
 
 ### Two schemas, do not conflate
 
@@ -356,6 +356,57 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 ## Changelog
 
 Newest first. **Add an entry whenever behaviour changes.**
+
+### 2026-10-31 (finance meeting feedback, group 1: A4–A9, A12)
+
+- **A meeting with FA produced 16 items (A1–A16).** Group 1 — the ones needing no further answer — is
+  built here; A2/A3 wait on the company list and job-code format, A10 on which build was demoed, A11 on
+  the login talk with พี่นพ and an email channel. A1, A13–A16 are not code.
+- **A4, model side — a page printed สำเนา caps `documentType` (and `vat` when > 0) at 0.45.**
+  `doctypes.copy_marked` / `apply_copy_marks`, run right after `apply_document_types`. **Confidence only,
+  no value rewritten**: the stamp cannot say which document on the page it marks. Excluded phrases were
+  measured, not guessed — on the 94 transcripts the word is mostly สำเนาบัตรประชาชน / สำเนาถูกต้อง (ID
+  cards) and the toll ticket's กรุณาทำสำเนา. **3 of 47 golden pages flag**, each a real copy label or a form
+  printing ต้นฉบับ/สำเนา both. A documentType already saying สำเนา is left alone (the webapp acts on it).
+  Runs on both readers. `eval` **541 pass** (+16).
+- **A7, webapp — (4) is computed, not read: (1)+(2)−(3) always** (`billService.settleMoney`, both first read
+  and re-read). Where the reader's own (4) disagrees, its confidence is capped at 0.45 so it still reaches
+  a person. A THB bill stating no VAT, no rate and no withholding takes its total as (1) — **not** when tax
+  was withheld, because on a ใบรับเงิน the total may already be the net. The form already recomputed (4)
+  on edit; only the read path was wrong.
+- **A7, money format.** Excel sheets built from `formatSatang` wrote money as text, so it never showed a
+  comma; money columns are now numbers with the form's format (Bill Detail, รายงานภาษีซื้อ, WHT, GL).
+  ภาษีหัก ณ ที่จ่าย prints with a minus on ใบรายละเอียด / ใบสรุป ป.3 via a number format — **the stored
+  value stays positive**, so `(4)=(1+2-3)` formulas are untouched — and on the ป.3 and table screens
+  (`format.deduction`).
+- **A8 — ค่ารับรอง needed nothing**: `5274100` is `show_only`, so it is never claimable, never on the
+  VAT report, and its VAT moves into the expense line (`vatSplit`). Verified in code, not on a real bill.
+  **ค่าเช่ายานพาหนะ is now 3.6.1 / 3.6.2** like fuel: `5224100` → `conditional` in the catalogue CSV and
+  `P3_SPLIT_LINES`, so the upload asks the vehicle and a passenger car lands on 3.6.2. **Re-imported into
+  the local DB 2026-11-01** through `categoryCatalogImportService` (new version `…-60`), after a diff
+  showed the live catalogue and the CSV differed only on 5224100's policy and note.
+- **A9 — the workbook is `<jobCode>_GL.xlsx`** (revision stays in the storage path), and the GL sheet is
+  styled off FA's sample: Arial title, Verdana 8 bold header, grey with the keyed columns yellow, Verdana
+  10 rows, `#,##0.00`, posting date a real `mm-dd-yy` date. The sample's G–I header cells use a theme
+  colour that could not be named, so they are unshaded. Downloads now carry the file name
+  (`content-disposition: inline`). **All 12 sheets are still in the file** — whether FA wants only GL is
+  not established.
+- **A5/A6 — fields a person changed from the AI's reading** (`lib/services/readEdits.ts`): read from
+  `field_edits`, counting only edits after the bill's latest read, so a re-read clears stale marks. Shown
+  as `แก้เอง` + `AI อ่านเป็น …` in the edited colour (`#003b84` on `#e5f1ff`), listed above the form and in
+  finance's preview pane, counted per bill (`ต้องดูก่อนอนุมัติ` now includes it) and per set on the queue.
+  Low-confidence fields moved from dim amber to the attention ink on a tinted fill. In-app only — the
+  meeting agreed email is for returns only.
+- **A12** — the menu and page are คิวงานแผนกบัญชี.
+- **Verified 2026-11-01 in the browser on the local stack:** คิวงานแผนกบัญชี with the new column; job-6's
+  ป.3 prints WHT as −1,484.54 and links 3.6.1/3.6.2 to the rental upload; bill `P0002-6907-0002` shows
+  `ผู้จัดทำแก้ค่าที่ AI อ่าน 2 ช่อง` and the edited field in blue; `/api/files` returns the file name.
+  **Not exercised in the browser:** a new export (the `_GL` name and GL styling are covered by unit tests
+  reading the written workbook back) and the สำเนา guard on a live read. Webapp **1,808 tests pass**.
+- **Trap found while verifying:** on 2026-10-31 another Claude session's preview (`webapp/src/server.js`)
+  held :3000, so our `next dev` never bound and the worker's ticks got that app's `302 /login`. If the
+  worker window prints `tick 302: Found. Redirecting to /login`, check who owns :3000 before debugging auth.
+- **Nothing is committed** on either repo.
 
 ### 2026-10-08 (the chunk and the slot now follow the reader, because they are bounded by different things)
 

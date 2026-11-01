@@ -182,5 +182,45 @@ else:
     check("no role outside the contract's eight",
           all(role in ROLES for r in tagged for role in r), True)
 
+print("\ncopy-01  สำเนา -- a page that says it is a copy (finance meeting 2026-10, A4)")
+check("a stamped สำเนา is a copy mark", D.copy_marked("ใบกำกับภาษี\n(สำเนา)\nเลขที่ 5"), True)
+check("TAX INVOICE COPY is one too", D.copy_marked("TAX INVOICE COPY"), True)
+check("a form printing ต้นฉบับ/สำเนา is not sure, so it is flagged", D.copy_marked("ต้นฉบับ / สำเนา ใบส่งของ"), True)
+check("an ID card's สำเนาบัตรประชาชน is not", D.copy_marked("สำเนาบัตรประชาชน ขอรับรองสำเนาถูกต้อง"), False)
+check("a toll ticket's กรุณาทำสำเนา is not", D.copy_marked("กรุณาทำสำเนาเพื่อนำไปใช้ในธุรกรรมต่อไป"), False)
+check("Copyright is not", D.copy_marked("Copyright 2026 ร้านค้า"), False)
+check("an original is not", D.copy_marked("ใบเสร็จรับเงิน/ใบกำกับภาษี ต้นฉบับ"), False)
+check("no transcript, no mark", D.copy_marked(None), False)
+
+
+def copy_bill(doc_type, vat, page=0):
+    return {"candidateIndex": 0, "regions": [R.whole_page(page)],
+            "documentType": {"value": doc_type, "confidence": 0.9},
+            "vat": {"value": vat, "confidence": 0.95}}
+
+
+b1 = copy_bill("ใบกำกับภาษี", 70.0)
+rows = D.apply_copy_marks([b1], {0: "ใบกำกับภาษี (สำเนา)"})
+check("documentType and VAT are capped under review",
+      (b1["documentType"]["confidence"], b1["vat"]["confidence"]), (0.45, 0.45))
+check("no value is rewritten", (b1["documentType"]["value"], b1["vat"]["value"]), ("ใบกำกับภาษี", 70.0))
+check("the log names the page, not the content",
+      rows, [{"candidateIndex": 0, "pages": [0], "capped": ["documentType", "vat"]}])
+b2 = copy_bill("บิลเงินสด", None)
+D.apply_copy_marks([b2], {0: "สำเนา"})
+check("no VAT, so only documentType is capped",
+      (b2["documentType"]["confidence"], b2["vat"]["confidence"]), (0.45, 0.95))
+b3 = copy_bill("สำเนาใบกำกับภาษี", 70.0)
+check("a documentType already saying สำเนา needs no warning",
+      D.apply_copy_marks([b3], {0: "สำเนาใบกำกับภาษี"}), [])
+b4 = copy_bill("ใบกำกับภาษี", 70.0)
+D.apply_copy_marks([b4], {0: "ใบกำกับภาษี ต้นฉบับ"})
+check("an original page is untouched", b4["documentType"]["confidence"], 0.9)
+b5 = copy_bill("ใบกำกับภาษี", 70.0)
+b5["documentType"]["confidence"] = 0.3
+D.apply_copy_marks([b5], {0: "สำเนา"})
+check("confidence is only ever lowered", b5["documentType"]["confidence"], 0.3)
+check("a bill with no regions is safe", D.apply_copy_marks([{"candidateIndex": 1}], {0: "สำเนา"}), [])
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

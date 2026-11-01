@@ -352,6 +352,10 @@ def run(body, deadline, target_dim=None, seed=42, category=None, reader="local",
     # first. Adds to whatever personlink and slips already tagged; a Thai receipt headed
     # ใบเสร็จรับเงิน/ใบกำกับภาษี gets both roles, agreed with the webapp team 2026-09-02.
     doctypes.apply_document_types(merged, transcripts)
+    # A page printed สำเนา: what the paper is, and the VAT it would credit, go in front of a person.
+    # Confidence only; no value is rewritten. See src/doctypes.py. Logged without content (R18).
+    for row in doctypes.apply_copy_marks(merged, transcripts):
+        log.info("copy mark pages=%s candidate=%s capped %s", row["pages"], row["candidateIndex"], row["capped"])
     # Who was paid. Deterministic, and it corrects rather than only filling gaps: the grammar
     # had no `shop` in it before 2026-09-02, so every shop already in the system is filed as
     # something else. See src/payee.py.

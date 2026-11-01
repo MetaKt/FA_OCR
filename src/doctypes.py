@@ -128,3 +128,60 @@ def apply_document_types(candidates, transcripts, page_field="chunkPageIndex"):
                 R.add_evidence(candidate, role, page, page_field)
                 tagged += 1
     return tagged
+
+
+# --- สำเนา: a page that says it is a copy (finance meeting 2026-10, A4) --------------------------
+#
+# Input VAT may only be credited against the *original* tax invoice. The webapp already refuses the
+# credit when `documentType` itself says สำเนา, but that field is a model output and the stamp is
+# often a separate mark the model leaves out of it. So the printed word is read here, and a bill on
+# a page that carries it is put in front of a person -- confidence is capped, never raised, and no
+# value is rewritten, because the word alone cannot say *which* document on the page it stamps.
+#
+# Phrases removed before looking, each measured on the corpus (94 transcripts, 2026-10-31): every
+# one of them uses the word for something other than "this paper is a copy". ID-card pages carry
+# สำเนาบัตรประชาชน and the certification สำเนาถูกต้อง; a toll ticket prints กรุณาทำสำเนา...
+COPY_NOT_A_STAMP = re.compile(
+    r"สำเนา\s*บัตร|รับรอง\s*สำเนา|สำเนา\s*ถูกต้อง|ทำ\s*สำเนา|สำเนา\s*ทะเบียน|สำเนา\s*เพื่อ")
+COPY_MARKS = re.compile(r"สำเนา|\bcopy\b|\bduplicate\b", re.IGNORECASE)
+# Under the webapp's `< 0.5` review cut, as docdate, personlink and tolls do.
+COPY_CONFIDENCE = 0.45
+# The fields whose meaning changes on a copy: what the paper is, and the VAT it would credit.
+COPY_FIELDS = ("documentType", "vat")
+
+
+def copy_marked(transcript):
+    """True when the page prints a copy mark that is not one of the known other uses of the word."""
+    if not transcript:
+        return False
+    return bool(COPY_MARKS.search(COPY_NOT_A_STAMP.sub(" ", transcript)))
+
+
+def apply_copy_marks(candidates, transcripts, page_field="chunkPageIndex"):
+    """Cap documentType (and VAT, when there is any) on every bill that owns a copy-marked page.
+
+    Runs after `regions.attach_regions`, for the same reason `apply_document_types` does: the mark is
+    a statement about a page, so which bill owns the page has to be settled first. A documentType
+    that already says สำเนา is left alone -- the webapp acts on it, and there is nothing to warn about.
+    Returns one row per bill flagged, for the log; no document content in it (R18).
+    """
+    flagged = []
+    for candidate in candidates or []:
+        pages = [r.get(page_field) for r in candidate.get("regions") or []]
+        marked = [p for p in pages if copy_marked(transcripts.get(p))]
+        if not marked:
+            continue
+        doc_type = (candidate.get("documentType") or {}).get("value") or ""
+        if COPY_MARKS.search(doc_type):
+            continue
+        capped = []
+        for name in COPY_FIELDS:
+            field = candidate.get(name)
+            if not isinstance(field, dict):
+                continue
+            if name == "vat" and not (isinstance(field.get("value"), (int, float)) and field["value"] > 0):
+                continue
+            field["confidence"] = min(field.get("confidence") or 0.0, COPY_CONFIDENCE)
+            capped.append(name)
+        flagged.append({"candidateIndex": candidate.get("candidateIndex"), "pages": marked, "capped": capped})
+    return flagged
