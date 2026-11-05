@@ -357,6 +357,34 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-11-05 (finance meeting feedback, group 2: decided, not built)
+
+- **A3 — the set number is `<companyCode>_<projectNumber>_<YYMM>_<001>`** (owner, exact format).
+  **YYMM is the Western year** (`2611`) — owner's choice, although bill numbers today use the Thai
+  year (`6907`). The running `001` is per company + project + month.
+  **A bill number becomes `<setNumber>-0001`** (owner's choice): the month is already in the set number.
+  Today the set number is typed by hand on เปิดชุดเคลียร์ and `normalizeJobCode` accepts only
+  `[A-Z0-9-]`, so the underscore has to be allowed. The bill number comes from
+  `buildBillDisplayId` (`<jobCode>-<พ.ศ. YYMM>-<0001>`).
+- **Waiting on A2, the company list** (names, tax ids, codes). The owner chose to build the company
+  table, the company choice and the numbering together once the list arrives, rather than TEAM-only
+  first. Same list will replace the TEAM-only `BUYER_IDENTITY` on this side.
+- **A10 — the build FA saw was the one before group 1**, so what they reported is what group 1 fixed.
+  Checked on the current build: the bill-review back arrow (`BillReviewHeader`, labelled
+  กลับไปตารางบิลของหมวด) **always goes to the category table**, even when the bill was opened from
+  ป.3's ตรวจบิล. **Owner: it should go back to the page the bill was opened from — built.**
+  `lib/shell/reviewReturn.ts`: the sidebar (on every page) remembers the last page that was not a bill,
+  per tab in sessionStorage, and the arrow reads it; stepping bill to bill leaves it alone. Not carried
+  on the link, because a bill is reached from a dozen places and `document.referrer` misses soft
+  navigation. A page inside a **different** set is refused, and an empty or refused store falls back to
+  the category table as before. Label becomes กลับไปหน้าที่เปิดบิลนี้มา when the origin is known.
+  Seen in the browser from ป.3 (then next bill) and from ตารางข้อมูลบิล. Webapp **1,813 tests pass**.
+- **A3, the label half, done (owner, 2026-11-05):** the Advance number is `ADV.No.` on every screen.
+  Only เปิดชุดเคลียร์ said `ADV No.`; the ป.3 header, the set page, the ใบเบิก line and the Excel
+  ป.3 header already said `ADV.No.`. Seen in the browser. Not committed.
+- **A11 deferred by the owner**: email login, and which finance user sees which project or set.
+  Details to come.
+
 ### 2026-10-31 (finance meeting feedback, group 1: A4–A9, A12)
 
 - **A meeting with FA produced 16 items (A1–A16).** Group 1 — the ones needing no further answer — is
