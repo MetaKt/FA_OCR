@@ -6,6 +6,8 @@ smaller our interface the smaller their adapter stays. See ../plan/06-production
     ../.venv/Scripts/python.exe -m uvicorn serving.app:app --host 127.0.0.1 --port 8000
 """
 import asyncio
+import base64
+import json
 import logging
 import re
 import secrets
@@ -194,6 +196,26 @@ def _reader(request):
     return value if value in config.READERS else None
 
 
+def _buyer(request):
+    """The x-buyer header: the set's company when it is not TEAM, as base64 of its JSON identity.
+
+    Returns (buyer or None, ok). Absent is TEAM and fine. Present but unreadable is refused rather than
+    read as TEAM, because reading another company's bills as TEAM's would stamp the wrong buyer on
+    every one of them.
+    """
+    raw = (request.headers.get("x-buyer") or "").strip()
+    if not raw:
+        return None, True
+    try:
+        value = json.loads(base64.b64decode(raw, validate=True).decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None, False
+    keys = ("name", "address", "taxId")
+    if not isinstance(value, dict) or not all(isinstance(value.get(k), str) for k in keys) or not value["name"].strip():
+        return None, False
+    return {k: value[k].strip() for k in keys}, True
+
+
 def _model_headers(reader):
     """X-Model-Name / X-Model-Version for the reader that actually ran."""
     if reader == "gemini":
@@ -218,6 +240,12 @@ async def extract(request: Request):
     if reader is None:
         return _fail(400, "UNKNOWN_READER",
                      f"x-reader must be one of {', '.join(config.READERS)}", False, request_id)
+
+    buyer, buyer_ok = _buyer(request)
+    if not buyer_ok:
+        return _fail(400, "INVALID_BUYER", "x-buyer must be base64 of {name, address, taxId}", False, request_id)
+    # Request-scoped: asyncio.to_thread below carries this context into the pipeline's thread.
+    s2.REQUEST_BUYER.set(buyer)
 
     content_type = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
     if content_type and content_type not in ACCEPTED:

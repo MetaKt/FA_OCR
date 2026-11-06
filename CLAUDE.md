@@ -104,7 +104,7 @@ before anything is sent.
 | `serving/pipeline.py` | the orchestration above; the only place stages are wired |
 | `serving/config.py` | every knob, all from env; nothing else reads `os.environ` |
 | `data/category_rules.json` | per-category prompt additions, keyed by account code |
-| `eval/test_*.py` | 541 CPU-only checks — no GPU, no server, no network |
+| `eval/test_*.py` | 555 CPU-only checks — no GPU, no server, no network |
 
 ### Two schemas, do not conflate
 
@@ -134,7 +134,7 @@ just that field.
 ## Running it
 
 ```bash
-for t in tolls payee doctypes slips personlink category arith degeneracy retry regions merge certlink docdate reader docnumber; do .venv/Scripts/python.exe eval/test_$t.py; done
+for t in tolls payee doctypes slips personlink category arith degeneracy retry regions merge certlink docdate reader docnumber buyer; do .venv/Scripts/python.exe eval/test_$t.py; done
 ```
 
 ```powershell
@@ -357,9 +357,58 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-11-06 (group 2 built: companies, set numbers, clearing rounds, finance access per company)
+
+- **Owner's answers today:** the round part counts from **01** (01 = first clearing, 02 = second — "they
+  are non programmers"); the 120% limit is on the **whole advance** across rounds; a later round
+  **inherits the ใบเบิก**; the next round opens only **after finance approves** the one before; the CFO and
+  the Corporate Account director (no company on FA's sheet) see **all companies**; login itself is last.
+- **Migration `0041`** (webapp): `companies` (FA's 8, public registration only), `jobs.company_id`
+  (NOT NULL, default and backfill `'01'` — every earlier set was TEAM's), `number_month`/`number_sequence`
+  (unique per company + project + month), `clearing_round`, `previous_job_id` (unique: one next round),
+  `original_advance_satang`, `prior_rounds_cleared_satang`, `continues_next_round`; `users.all_companies`
+  and `user_companies`; the RLS backstop (`app_can_read_job`, jobs policies) now checks the company too.
+  **Applied to the local DB only.**
+- **Set number made by the system**: `buildSetNumber` → `01-CA-<project code>-<YY><MM><seq4>-<round2>`,
+  Western YY from the set's date. A hand-typed `jobCode` is still accepted by the contract (scripts and
+  ~30 fixtures use it) and keeps the old Bill ID; the form no longer offers it. **Bills on a system-numbered
+  set are `<set number>-0001`** (`buildSetBillDisplayId`). Admin sets use their project's code in the
+  project slot — `AO` once FA sets up the admin project that way (owner's reading, unconfirmed by FA).
+- **Rounds**: ป.3/สรุป offers **เคลียร์ส่วนที่เหลือในครั้งถัดไป** in place of the return slip
+  (`job.setContinuesNextRound`, preparer only); finance then approves without a slip; once approved, the
+  set shows **เคลียร์ครั้งถัดไป** → `/jobs/new?previous=…`, which carries company, project, chart, ADV.No.
+  and requester. The new round's advance is what is left (`original − prior`), worked out server-side.
+  **120% across rounds** is one function, `clearingCeilingSatang`, used by reconciliation, the
+  `ratio_limit` rule, export readiness and the R-RATIO-120 question.
+- **The ใบเบิก is read, not copied**: copying the row failed live on `advance_requisitions_document_key`
+  (one file, one row). `advance.get` walks `previous_job_id` back to the round that has it.
+- **Finance access per company (A11's data half)**: `watchesJob(access, job)` in `billContext.ts` replaces
+  every role-only "finance sees it" check (≈25 sites across 13 services, the queue, export, file downloads).
+  `scripts/import-finance-staff.mts <xlsx>` loads FA's staff sheet **at run time** (no names or emails in
+  git): everyone as `finance`, companies replaced each run, `TCM`→`TEAM-CM`. Loaded locally: 12 people.
+  The test DB sets `all_companies` default true so pre-0041 fixtures keep "finance sees every set";
+  production's default stays false. **The sheet's Type (OWNER / Super Admin / Verlify) is not mapped yet.**
+- **Projects page grouped by company**, with each company's own figures (`ProjectSummary.byCompany`).
+- **Buyer per company, both sides.** Webapp: `loadCompanyIdentity(tx, companyId)` — TEAM keeps the
+  `companyIdentity` setting (so nothing about a TEAM set changes), others come from `companies`. The worker
+  sends `x-buyer` (base64 JSON) **only for non-TEAM sets**. Model: `stage2_extract.REQUEST_BUYER`, a
+  context variable set per request in `serving/app.py`; `buyer_identity()`, `buyer_is_named()` and the
+  prompt follow it. **For a non-TEAM company the evidence is tax id or name, never the address** — all 8
+  share 151 นวลจันทร์. A malformed `x-buyer` is a 400, never read as TEAM. `eval/test_buyer.py` (14).
+- **Two bugs found only in the browser**, both fixed: the `company.list` schema had lost a backslash
+  (`/^d{2}$/`, every response refused — a contract test now parses the real list), and the requisition copy
+  above. **Verified in the browser**: the 8 companies on เปิดชุดเคลียร์, no hand-typed number, projects
+  grouped under TEAM, a round 2 opened from job-3 as **`01-CA-TT-26110001-02`** carrying **82,749.73**
+  (100,000 − 17,250.27) and round 1's ใบเบิก, and the next-round answer saved. **job-9 is that test round.**
+- **Not verified**: a real bill read for a non-TEAM set (the `x-buyer` path end to end), a per-company
+  finance login (the 12 staff cannot sign in until login is built), and FA's `AO` admin numbering.
+- **Known limits left as they are**: TEAM's buyer evidence still includes the shared address, so in a TEAM
+  set a sister company's bill can be stamped TEAM (as before 0041); `BUYER_TAX_ID` rejection in
+  certlink/personlink is still TEAM's only. Webapp **1,824 tests**, model **555 checks**. Not committed.
+
 ### 2026-11-05 (finance meeting feedback, group 2: decided, not built)
 
-- **A3 — the set number is `<companyCode>_<projectNumber>_<YYMM>_<001>`** (owner, exact format).
+- **A3 — superseded the next day by FA's own format (2026-11-06 entry).** First recorded as `<companyCode>_<projectNumber>_<YYMM>_<001>` (owner, exact format).
   **YYMM is the Western year** (`2611`) — owner's choice, although bill numbers today use the Thai
   year (`6907`). The running `001` is per company + project + month.
   **A bill number becomes `<setNumber>-0001`** (owner's choice): the month is already in the set number.
@@ -369,6 +418,19 @@ Newest first. **Add an entry whenever behaviour changes.**
 - **Waiting on A2, the company list** (names, tax ids, codes). The owner chose to build the company
   table, the company choice and the numbering together once the list arrives, rather than TEAM-only
   first. Same list will replace the TEAM-only `BUYER_IDENTITY` on this side.
+- **2026-11-06 — FA answered, and it supersedes the A3 format above.** The list is
+  `Downloads\รายชื่อบริษัท พนักงานบัญชี.xlsx`: **8 companies** (code, short name, tax id, name, address —
+  every tax id passes mod-11; codes are 2 digits but some cells are stored as numbers, so pad to 2) and
+  **10 accountants + 2 above them** with role (OWNER / Super Admin / `Verlify`) and the companies each
+  handles — the A11 access data. The staff sheet's `TCM` **is** `TEAM-CM` (code 15), owner confirmed.
+- **The set number is `<code>-CA-<project>-<YY><MM><seq4>-<round2>`**, e.g. `01-CA-P0xxx-26110001-00`.
+  Western YY; `seq4` runs per company + project + month and **every clearing takes the next one, rounds
+  included** (owner, following FA's own example `…26110002-01` for a second round); `round2` is `00` for the
+  first clearing of an advance, `01` for the second. An ฝ่ายบริหาร set puts `AO` where the project number
+  goes — owner's reading of FA's example, **not confirmed by FA**: there is no project number on that side.
+- **One advance may be cleared in several rounds** (FA: borrowed 100,000, cleared 80,000 then 20,000).
+  Owner's choice: the next round is opened **from the earlier set**, carrying company, project, ADV.No.
+  and the advance still outstanding; the refund is settled on the last round.
 - **A10 — the build FA saw was the one before group 1**, so what they reported is what group 1 fixed.
   Checked on the current build: the bill-review back arrow (`BillReviewHeader`, labelled
   กลับไปตารางบิลของหมวด) **always goes to the category table**, even when the bill was opened from
@@ -381,7 +443,7 @@ Newest first. **Add an entry whenever behaviour changes.**
   Seen in the browser from ป.3 (then next bill) and from ตารางข้อมูลบิล. Webapp **1,813 tests pass**.
 - **A3, the label half, done (owner, 2026-11-05):** the Advance number is `ADV.No.` on every screen.
   Only เปิดชุดเคลียร์ said `ADV No.`; the ป.3 header, the set page, the ใบเบิก line and the Excel
-  ป.3 header already said `ADV.No.`. Seen in the browser. Not committed.
+  ป.3 header already said `ADV.No.`. Seen in the browser.
 - **A11 deferred by the owner**: email login, and which finance user sees which project or set.
   Details to come.
 

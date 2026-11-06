@@ -18,6 +18,7 @@ this still satisfies the contract comes from validating the assembled result aga
 schema file -- see `validate()`. That validation is also what catches drift if they send a new
 contract.
 """
+import contextvars
 import json
 import os
 import re
@@ -265,12 +266,20 @@ def category_prompt(category, rules=None):
     unchanged. Falling back is deliberate: a missing rule should mean ordinary behaviour, never
     an error in the middle of a batch.
     """
+    base = PROMPT if not REQUEST_BUYER.get() else PROMPT.rstrip() + "\n\n" + _buyer_sentence(REQUEST_BUYER.get())
     if category is None:
-        return PROMPT
+        return base
     rules = load_category_rules() if rules is None else rules
     wanted = category_key(category)
     extra = next((v for k, v in rules.items() if category_key(k) == wanted), None)
-    return PROMPT if not extra else PROMPT.rstrip() + "\n" + extra.strip()
+    return base if not extra else base.rstrip() + "\n" + extra.strip()
+
+
+def _buyer_sentence(buyer):
+    """For a set of another group company, which one is the buyer here. TEAM gets no sentence."""
+    return (f"In this set the buyer is {buyer['name']}, tax ID {buyer['taxId']} -- one of our group "
+            "companies, and on these documents it takes the place of TEAM in the paragraph above: put "
+            "it in the buyer fields, never in a seller field.")
 
 
 # Labels that introduce a document number. เล่มที่ / BOOK NO. are deliberately absent: they
@@ -494,9 +503,46 @@ trigger a false fill. Eight fields is not worth inventing a buyer.
 """
 
 
+REQUEST_BUYER = contextvars.ContextVar("REQUEST_BUYER", default=None)
+"""The company this request's bills must be issued to, when it is not TEAM (finance meeting
+2026-10, A2: a set belongs to one of eight group companies).
+
+Set per request by serving/app.py from the webapp's `x-buyer` header -- {"name", "address",
+"taxId"}, exactly the identity the webapp's buyer rule checks against -- and None otherwise, which
+means TEAM and leaves everything above byte-for-byte as it was. A context variable rather than a
+parameter because both readers reach the prompt and the buyer fill through a dozen call frames,
+and `asyncio.to_thread` carries the request's context into the worker thread for us.
+"""
+
+_COMPANY_FORM = re.compile(r"บริษัท|จำกัด|\(มหาชน\)|มหาชน|\s+")
+
+
+def buyer_identity():
+    """The four buyer fields for this request: TEAM's constant, or the set's own company."""
+    buyer = REQUEST_BUYER.get()
+    if not buyer:
+        return BUYER_IDENTITY
+    # The branch is not in FA's company list, so it is left for the page to say, never assumed.
+    return {"Name": buyer["name"], "Address": buyer["address"], "TaxId": buyer["taxId"], "Branch": None}
+
+
 def buyer_is_named(transcript):
-    """Does this page actually name us? No transcript means no evidence, so no."""
-    return bool(transcript) and any(m.lower() in transcript.lower() for m in BUYER_EVIDENCE)
+    """Does this page actually name us? No transcript means no evidence, so no.
+
+    For a company other than TEAM the evidence is its tax id or its own name, never the address:
+    all eight group companies share 151 นวลจันทร์, so the address cannot tell an ATT bill from a TEAM
+    one -- and stamping the set's company over a bill issued to its sister company would hide the
+    very mistake the buyer rule exists to catch.
+    """
+    if not transcript:
+        return False
+    buyer = REQUEST_BUYER.get()
+    if not buyer:
+        return any(m.lower() in transcript.lower() for m in BUYER_EVIDENCE)
+    digits = re.sub(r"\D", "", transcript)
+    core = _COMPANY_FORM.sub("", buyer["name"])
+    squeezed = re.sub(r"\s+", "", transcript)
+    return (len(buyer["taxId"]) == 13 and buyer["taxId"] in digits) or (len(core) >= 4 and core in squeezed)
 
 
 def apply_buyer_identity(full, transcript):
@@ -522,8 +568,10 @@ def apply_buyer_identity(full, transcript):
     if not FILL_BUYER_FROM_CONSTANT:
         return full
     named = buyer_is_named(transcript)
+    identity = buyer_identity()
     for part in PARTY_PARTS:
-        full[f"buyer{part}"] = ({"value": BUYER_IDENTITY[part], "confidence": 1.0} if named
+        value = identity[part] if named else None
+        full[f"buyer{part}"] = ({"value": value, "confidence": 1.0} if value is not None
                                 else {"value": None, "confidence": 0.0})
     return full
 
