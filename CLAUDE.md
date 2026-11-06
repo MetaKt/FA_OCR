@@ -404,7 +404,7 @@ Newest first. **Add an entry whenever behaviour changes.**
   finance login (the 12 staff cannot sign in until login is built), and FA's `AO` admin numbering.
 - **Known limits left as they are**: TEAM's buyer evidence still includes the shared address, so in a TEAM
   set a sister company's bill can be stamped TEAM (as before 0041); `BUYER_TAX_ID` rejection in
-  certlink/personlink is still TEAM's only. Webapp **1,824 tests**, model **555 checks**. Not committed.
+  certlink/personlink is still TEAM's only. Webapp **1,824 tests**, model **555 checks**. Committed: webapp `06445fd`, model `604827a`; not pushed.
 
 ### 2026-11-05 (finance meeting feedback, group 2: decided, not built)
 
