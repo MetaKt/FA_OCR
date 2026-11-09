@@ -373,8 +373,26 @@ Newest first. **Add an entry whenever behaviour changes.**
   clearing sets — those not opened).
 - **Roles mapped in `scripts/import-finance-staff.mts`** (owner, 2026-11-06): `Verlify` → finance,
   `Super Admin` and `OWNER` (CFO) → rule_admin; re-running now updates roles. Loaded locally: 7 / 5.
-- **Open, owner's choice pending:** shared sets for several preparers plus a "who else is here" banner —
-  warning only (recommended) or a lock. Preparer and finance can never edit at once: status keeps them apart.
+- **Shared sets: one editor at a time, a lock on the whole set** (owner chose lock over warning, and whole
+  set over per bill — per bill can be added later on top). Migration **`0042`** (`job_locks`, local DB only),
+  `lib/services/setLockService.ts`, `lock.beat` / `lock.release`, route `/api/jobs/[jobId]/lock`, and
+  `SetLockBanner` mounted in `AppShell` above every `/jobs/<id>` page.
+  - Opening a set **claims** it if free; the page checks in every 10 s. The lock lapses after **2 min with no
+    check-in** (tab closed, laptop asleep) or **15 min with no click or key**, and is let go on leaving the set
+    or pressing **เสร็จแล้ว · ปล่อยชุด**. A plain check-in never claims — a waiting page shows
+    **ชุดนี้ว่างแล้ว · เริ่มแก้** and the person must press it, so an empty desk never holds a set.
+  - **Enforced in `dispatchAction`**, not only on screen: `SET_REFS` lists every state-changing set action
+    and the id it names the set by; a live lock held by someone else refuses with `SET_IN_USE` (Thai in the
+    12 forms that map codes). **A new set action must be added to `SET_REFS`.** `job.create` and
+    `job.setContributor` are left out on purpose. A free set is not claimed by an action.
+  - Who may hold it follows status: owner or contributor (preparer) while draft/preparing/ready/returned,
+    a company-matched watcher during finance review and after approval, nobody once exported. So sending
+    the set hands it to finance with nothing pressed, and a viewer who could not edit sees who has it.
+  - **Contributors may now open and edit bills** (`loadBillContext`); header, advance and sending stay the owner's.
+  - Controls are **not greyed out** for the person waiting; their saves are refused with the message.
+  - Verified in the browser on job-9 with a temporary second preparer (removed): the bar naming the holder, a
+    save refused then accepted after เริ่มแก้, ปล่อยชุด, and the lock let go on leaving the set. **A real second
+    login was not used** (one browser session). Webapp **1,834 tests pass**, typecheck and lint clean.
 
 ### 2026-11-06 (group 2 built: companies, set numbers, clearing rounds, finance access per company)
 
