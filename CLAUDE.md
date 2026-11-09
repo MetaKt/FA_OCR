@@ -357,6 +357,25 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-11-09 (the cover sheet carries the set's own company)
+
+- **FA asked that ใบปะหน้าชุดเคลียร์ (the ป.3 / Admin cover, FM-FA-05) be headed with the set's company.**
+  It is produced twice: the **ใบสรุป ป.3** sheet (and FM-FA-05 รายละเอียด) in the workbook, and the
+  **first page of the evidence PDF** (`buildPrintedForms`). Both read the single `companyIdentity`
+  setting — TEAM on every set, ATT's included.
+- **Now `setCompany(tx, jobId)` in `storageExportWorkers.ts`** reads the set's company from `companies`,
+  for the heading and also for **รายงานภาษีซื้อ** and the **50 ทวิ draft**, which had the same source and
+  would have put TEAM's tax id on another company's filing papers (widened beyond the ask; told the owner).
+- **Owner: FA's list for every company, TEAM included** — so TEAM's heading loses the `สำนักงานใหญ่` the
+  setting carries, matching FA's own sample. The buyer **check** is unchanged: TEAM still uses the setting.
+- Test reads the workbook back for a TEAM and an ATT set. **Not verified in the browser** (needs a fresh
+  export). FA's resource folder is `FA_OCR\POC FA\` (templates, 3 sample sheets, policy 88/2568, 8 real
+  clearing sets — those not opened).
+- **Roles mapped in `scripts/import-finance-staff.mts`** (owner, 2026-11-06): `Verlify` → finance,
+  `Super Admin` and `OWNER` (CFO) → rule_admin; re-running now updates roles. Loaded locally: 7 / 5.
+- **Open, owner's choice pending:** shared sets for several preparers plus a "who else is here" banner —
+  warning only (recommended) or a lock. Preparer and finance can never edit at once: status keeps them apart.
+
 ### 2026-11-06 (group 2 built: companies, set numbers, clearing rounds, finance access per company)
 
 - **Owner's answers today:** the round part counts from **01** (01 = first clearing, 02 = second — "they
