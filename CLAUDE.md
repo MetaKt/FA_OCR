@@ -357,6 +357,31 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-11-10 (owner's review of the TEAM-CM test set)
+
+- **"Can't upload to Gemini" was the Gemini key's prepaid credits running out** — Google answers **402** before
+  reading anything. The webapp shows it only as `PROVIDER_REQUEST_FAILED` (that code covers every failed
+  answer from the model server); the reason is in the model server's window. Owner declined surfacing it for now.
+  The `x-buyer` header for a non-TEAM set was confirmed accepted by the running server on the way.
+- **สถานะการอ่าน: the file name opens ตรวจบิล on that file's first active bill** (`firstBillId` on
+  `SourceProcessingStatus`, by `display_id`); a file with no bill yet still links to สรุป.
+- **Company filter moved to the set list** (`/jobs`, `?company=XX`, chips shown only when the list holds sets
+  of more than one company). **โครงการ is one plain list again** — a project can hold sets of several
+  companies, so the company belongs to the set. `ProjectSummary.byCompany` removed; `SetSummary.companyId` added.
+- **Next-round card says when it opens**: "เมื่อแผนกบัญชีอนุมัติชุดนี้แล้ว ปุ่ม เคลียร์ครั้งถัดไป จะขึ้นที่หน้านี้".
+  The flow itself is unchanged (owner, keep after-approval). **Owner: say แผนกบัญชี, not การเงิน** — done on
+  this card only; ~79 other UI strings still say การเงิน.
+- **An empty ยอดก่อนภาษีมูลค่าเพิ่ม (1) is yellow** (`#fff6cc`, border `#d4a017`) until filled, unless the
+  low-confidence warning already applies. No bill in the local DB has an empty (1) — the read fills it — so
+  this shows when a person clears it, or on a future read that leaves it blank. Seen in the browser.
+- **Answered, not built:** สำเนา is detected (model side, caps documentType and VAT at 0.45 — the "ต้องดู" on
+  `…26120001-01-0004`) and a documentType containing สำเนา makes VAT unclaimable, but **nothing requires the
+  ต้นฉบับ to be attached.** That would be a new rule.
+- **Open:** 3.6/3.7 in เลือกหมวดอื่น. Owner: "mainly separated by VAT, then vehicle" — not yet confirmed whether
+  3.x.1 should mean *shows VAT* (today it means *VAT claimable*, so a car receipt with VAT lands on 3.x.2).
+- A lock test used a fixed date against the dispatcher's real clock and broke the next day; fixed. Webapp
+  **1,835 tests pass**, typecheck and lint clean. Not committed.
+
 ### 2026-11-09 (the cover sheet carries the set's own company)
 
 - **FA asked that ใบปะหน้าชุดเคลียร์ (the ป.3 / Admin cover, FM-FA-05) be headed with the set's company.**
