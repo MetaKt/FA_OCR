@@ -377,8 +377,16 @@ Newest first. **Add an entry whenever behaviour changes.**
 - **Answered, not built:** สำเนา is detected (model side, caps documentType and VAT at 0.45 — the "ต้องดู" on
   `…26120001-01-0004`) and a documentType containing สำเนา makes VAT unclaimable, but **nothing requires the
   ต้นฉบับ to be attached.** That would be a new rule.
-- **Open:** 3.6/3.7 in เลือกหมวดอื่น. Owner: "mainly separated by VAT, then vehicle" — not yet confirmed whether
-  3.x.1 should mean *shows VAT* (today it means *VAT claimable*, so a car receipt with VAT lands on 3.x.2).
+- **เลือกหมวดอื่น offers 3.6.1 / 3.6.2 / 3.7.1 / 3.7.2** (owner: "I cannot see the selection… do what you think
+  most fitted"). Each split category becomes an optgroup of three options, one per vehicle:
+  motorcycle/pickup and machinery under .1, passenger car ≤10 seats under .2. **The choice is stored as
+  category + `vehicleClass` in one save** (`category.chooseOther` gains an optional `vehicleClass`;
+  `VEHICLE_CLASS_NOT_APPLICABLE` on a non-`conditional` category, the upload's rule), and a vehicle change on
+  the same category is a decision that re-checks the bill too. **The line is still not stored**: .1 also needs
+  VAT on a full tax invoice dated in the set's month, and the dropdown says so under the choice. Every option
+  now carries its ป.3 number (`groupByP3`). The 3.x.1 meaning (*VAT claimable*) is unchanged.
+  Verified in the browser on job-10 `…-0003`, the owner's Fortuner fuel bill filed under ค่าเช่า: moved to
+  3.7.2, `vehicle_class car_le10`, re-check succeeded, the ป.3 shows it on 3.7.2, the bill back to unconfirmed.
 - A lock test used a fixed date against the dispatcher's real clock and broke the next day; fixed. Webapp
   **1,835 tests pass**, typecheck and lint clean. Not committed.
 
