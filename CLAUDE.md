@@ -357,6 +357,19 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-11-12 (webapp: bill numbers have no holes — a freed number is lent on)
+
+- **Owner:** after merging 0002 into 0001 and uploading more, the set read 0001, 0003, 0004, 0005. **Policy reversed**: the spec said a
+  cancelled running number is never reused (spec §11). `allocateDisplayIds(job, count, held)` now gives new bills the **lowest numbers no
+  ACTIVE bill holds**; the job counter stays a high-water mark. The partial unique index is on active display ids, so this is legal in the
+  DB; spec §11, `entities.ts` and the summary-page comment were rewritten, and the merge/split dialogs say so in Thai.
+- **Split** gives the split bill's own number to its replacement (splitting 0002 of {1,2,3} leaves {1,2,3,4}). **Undoing a duplicate void**
+  whose number was lent meanwhile brings the bill back under the next free number (audit `renumbered`), instead of failing on the index.
+- **Not renumbered**: bills that already have a hole (the owner's `…26110002-01` set) keep their numbers; the next upload fills 0002.
+- **Known consequence**: one printed number can name two bills over time (a voided 0002 in the audit trail and a live 0002). Everything
+  keys on the uuid, so no export mixes them. Opus 5.5 reviewed this; its three bugs/risks were fixed, but **these fixes were not
+  re-reviewed**.
+
 ### 2026-11-12 (webapp: merge keeps the original; edited fields stop being flagged)
 
 - **Owner's report, bill `…-0003`:** a merge minted a new number with the added pages before the original, ยอดก่อนภาษี came out wrong,
