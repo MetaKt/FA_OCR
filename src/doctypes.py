@@ -135,19 +135,42 @@ def apply_document_types(candidates, transcripts, page_field="chunkPageIndex"):
 # Input VAT may only be credited against the *original* tax invoice. The webapp already refuses the
 # credit when `documentType` itself says สำเนา, but that field is a model output and the stamp is
 # often a separate mark the model leaves out of it. So the printed word is read here, and a bill on
-# a page that carries it is put in front of a person -- confidence is capped, never raised, and no
-# value is rewritten, because the word alone cannot say *which* document on the page it stamps.
+# a page that carries it is put in front of a person -- confidence is capped, never raised.
+#
+# Owner, 2026-11-12: a copy needs its original, so a page that prints the mark IN ITS HEADING now also
+# writes "(สำเนา)" into documentType, which the webapp's `R-COPY-001` and the VAT credit read. That is a
+# value rewrite, and the word alone cannot say *which* document on a page it stamps -- so it is bounded
+# three ways: only the heading zone counts (a body line such as "copy paper" or a cc list does not),
+# more phrases are excluded, and any page of the bill printing ต้นฉบับ/original makes it ambiguous.
+# A marked page outside the heading, or an ambiguous bill, is capped exactly as before and not tagged.
 #
 # Phrases removed before looking, each measured on the corpus (94 transcripts, 2026-10-31): every
 # one of them uses the word for something other than "this paper is a copy". ID-card pages carry
 # สำเนาบัตรประชาชน and the certification สำเนาถูกต้อง; a toll ticket prints กรุณาทำสำเนา...
 COPY_NOT_A_STAMP = re.compile(
-    r"สำเนา\s*บัตร|รับรอง\s*สำเนา|สำเนา\s*ถูกต้อง|ทำ\s*สำเนา|สำเนา\s*ทะเบียน|สำเนา\s*เพื่อ")
+    r"สำเนา\s*บัตร|รับรอง\s*สำเนา|สำเนา\s*ถูกต้อง|ทำ\s*สำเนา|สำเนา\s*ทะเบียน|สำเนา\s*เพื่อ"
+    # Found by the 2026-11-12 review: a photocopy-service receipt, a cc line, an attachment note, a
+    # card-machine slip's own copy label and stationery -- none of them says "this paper is a copy".
+    r"|ถ่าย\s*สำเนา|สำเนา\s*(?:ถึง|ส่ง|หนังสือ|สัญญา|ใบอนุญาต)|แนบ\s*สำเนา"
+    r"|copy\s*paper|(?:customer|merchant|bank)\s*copy", re.IGNORECASE)
 COPY_MARKS = re.compile(r"สำเนา|\bcopy\b|\bduplicate\b", re.IGNORECASE)
 # Under the webapp's `< 0.5` review cut, as docdate, personlink and tolls do.
 COPY_CONFIDENCE = 0.45
 # The fields whose meaning changes on a copy: what the paper is, and the VAT it would credit.
 COPY_FIELDS = ("documentType", "vat")
+# Owner, 2026-11-12: a copy needs its original, and the webapp's `R-COPY-001` reads the bill's documentType
+# to know it is a copy -- so a marked page now also writes "(สำเนา)" into it. The caution above is real,
+# so it is bounded: a page that prints ต้นฉบับ as well (a form with both boxes) cannot be told from a
+# true copy, so it stays capped and untagged. A person can always edit the field.
+COPY_ALSO_ORIGINAL = re.compile(r"ต้นฉบับ|\boriginal\b", re.IGNORECASE)
+COPY_TAG = "(สำเนา)"
+# Where a document says what it is. A mark further down the page is a body line, not a stamp.
+COPY_HEADING_CHARS = 600
+
+
+def copy_in_heading(transcript):
+    """True when the copy mark is in the first COPY_HEADING_CHARS of the page, where the type is stated."""
+    return copy_marked((transcript or "")[:COPY_HEADING_CHARS])
 
 
 def copy_marked(transcript):
@@ -183,5 +206,13 @@ def apply_copy_marks(candidates, transcripts, page_field="chunkPageIndex"):
                 continue
             field["confidence"] = min(field.get("confidence") or 0.0, COPY_CONFIDENCE)
             capped.append(name)
-        flagged.append({"candidateIndex": candidate.get("candidateIndex"), "pages": marked, "capped": capped})
+        # Any page of the bill printing "original" -- the original and its copy can share one upload.
+        ambiguous = any(COPY_ALSO_ORIGINAL.search(transcripts.get(p) or "") for p in pages)
+        headed = any(copy_in_heading(transcripts.get(p)) for p in marked)
+        tagged = False
+        field = candidate.get("documentType")
+        if headed and not ambiguous and isinstance(field, dict):
+            field["value"] = f"{doc_type.strip()} {COPY_TAG}".strip()
+            tagged = True
+        flagged.append({"candidateIndex": candidate.get("candidateIndex"), "pages": marked, "capped": capped, "tagged": tagged})
     return flagged

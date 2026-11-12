@@ -203,9 +203,9 @@ b1 = copy_bill("ใบกำกับภาษี", 70.0)
 rows = D.apply_copy_marks([b1], {0: "ใบกำกับภาษี (สำเนา)"})
 check("documentType and VAT are capped under review",
       (b1["documentType"]["confidence"], b1["vat"]["confidence"]), (0.45, 0.45))
-check("no value is rewritten", (b1["documentType"]["value"], b1["vat"]["value"]), ("ใบกำกับภาษี", 70.0))
+check("documentType says it is a copy, VAT is untouched", (b1["documentType"]["value"], b1["vat"]["value"]), ("ใบกำกับภาษี (สำเนา)", 70.0))
 check("the log names the page, not the content",
-      rows, [{"candidateIndex": 0, "pages": [0], "capped": ["documentType", "vat"]}])
+      rows, [{"candidateIndex": 0, "pages": [0], "capped": ["documentType", "vat"], "tagged": True}])
 b2 = copy_bill("บิลเงินสด", None)
 D.apply_copy_marks([b2], {0: "สำเนา"})
 check("no VAT, so only documentType is capped",
@@ -216,6 +216,32 @@ check("a documentType already saying สำเนา needs no warning",
 b4 = copy_bill("ใบกำกับภาษี", 70.0)
 D.apply_copy_marks([b4], {0: "ใบกำกับภาษี ต้นฉบับ"})
 check("an original page is untouched", b4["documentType"]["confidence"], 0.9)
+b4b = copy_bill("ใบกำกับภาษี", 70.0)
+rows = D.apply_copy_marks([b4b], {0: "ต้นฉบับ / สำเนา ใบกำกับภาษี"})
+check("a form printing both is capped but not called a copy",
+      (b4b["documentType"]["confidence"], b4b["documentType"]["value"], rows[0]["tagged"]), (0.45, "ใบกำกับภาษี", False))
+b4c = copy_bill(None, None)
+D.apply_copy_marks([b4c], {0: "สำเนา"})
+check("an unread documentType becomes just the tag", b4c["documentType"]["value"], "(สำเนา)")
+# The 2026-11-12 review: wording that is not a stamp, and a mark that is not in the heading.
+for name, text in [("a card-machine slip's own label", "ใบกำกับภาษี\nCUSTOMER COPY"),
+                   ("stationery", "ใบกำกับภาษี\nA4 copy paper 1 รีม"),
+                   ("a photocopy-service receipt", "ใบเสร็จรับเงิน\nค่าถ่ายสำเนาเอกสาร 20 บาท"),
+                   ("a cc line", "บันทึกข้อความ\nสำเนาถึง ฝ่ายบัญชี"),
+                   ("an attachment note", "ใบเสร็จรับเงิน\nแนบสำเนาใบกำกับภาษี 1 ฉบับ")]:
+    bx = copy_bill("ใบเสร็จรับเงิน", 70.0)
+    rows = D.apply_copy_marks([bx], {0: text})
+    check(f"{name} is not a copy", (rows, bx["documentType"]["value"], bx["documentType"]["confidence"]),
+          ([], "ใบเสร็จรับเงิน", 0.9))
+bh = copy_bill("ใบเสร็จรับเงิน", 70.0)
+rows = D.apply_copy_marks([bh], {0: "ใบเสร็จรับเงิน\n" + "รายการสินค้า " * 80 + "\nสำเนา"})
+check("a mark far below the heading is capped but not tagged",
+      (bh["documentType"]["confidence"], bh["documentType"]["value"], rows[0]["tagged"]), (0.45, "ใบเสร็จรับเงิน", False))
+bo = {"candidateIndex": 0, "regions": [R.whole_page(0), R.whole_page(1)],
+      "documentType": {"value": "ใบกำกับภาษี", "confidence": 0.9}, "vat": {"value": 70.0, "confidence": 0.95}}
+rows = D.apply_copy_marks([bo], {0: "ใบกำกับภาษี สำเนา", 1: "ใบกำกับภาษี ต้นฉบับ"})
+check("the original on another page of the same bill makes it ambiguous",
+      (bo["documentType"]["value"], rows[0]["tagged"]), ("ใบกำกับภาษี", False))
 b5 = copy_bill("ใบกำกับภาษี", 70.0)
 b5["documentType"]["confidence"] = 0.3
 D.apply_copy_marks([b5], {0: "สำเนา"})

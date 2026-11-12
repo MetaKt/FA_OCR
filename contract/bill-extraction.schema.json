@@ -2505,6 +2505,7 @@
                     "id_document",
                     "transfer_slip",
                     "exchange_rate_evidence",
+                    "original_document",
                     "approval_document",
                     "other"
                   ]

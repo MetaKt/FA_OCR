@@ -96,7 +96,7 @@ before anything is sent.
 | `src/personlink.py` | ID card + ใบรับเงิน — cross-check, fold, fill the payee's ID |
 | `src/slips.py` | bank transfer slips — detect, fold on amount match, tag the role |
 | `src/tolls.py` | expressway tickets — parse, drop photocopies, sum a trip into one row |
-| `src/doctypes.py` | printed heading -> `evidence[].role` (receipt / tax_invoice / cash_bill); a printed สำเนา caps confidence |
+| `src/doctypes.py` | printed heading -> `evidence[].role` (receipt / tax_invoice / cash_bill); a printed สำเนา caps confidence, and in the heading also tags documentType "(สำเนา)" (2026-11-12, for the webapp's `R-COPY-001`) |
 | `src/payee.py` | `payeeType` — company / individual (ภ.ง.ด.53 vs ภ.ง.ด.3), from sellerName + sellerTaxId |
 | `src/docdate.py` | a `documentDate` year the set cannot have — day and month kept, confidence capped at 0.45 |
 | `src/gemini_reader.py` | Gemini as the reader (REST, no SDK); nothing after the reading lives here |
