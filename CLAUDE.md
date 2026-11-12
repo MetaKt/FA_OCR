@@ -357,6 +357,28 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-11-12 (webapp: merge keeps the original; edited fields stop being flagged)
+
+- **Owner's report, bill `…-0003`:** a merge minted a new number with the added pages before the original, ยอดก่อนภาษี came out wrong,
+  and "ต้องตรวจอีก" stayed after the preparer had checked and typed. Causes: merge retired both bills and built a new one from the
+  first listed, then re-read all pages (replacing checked figures); `updateFields` saved a value but never touched
+  `field_confidence`; a stale printed VAT rate (6 for a page that prints 7) kept R-VAT-RATE-001 failing with no field to fix.
+- **Merge** (`evidenceService.merge`): the lowest running number (`compareBillNumbers`, by the trailing sequence, not the text) survives with
+  its Bill ID and figures; the others are retired into it; its pages first; no re-read; confirmation withdrawn. **If the survivor has no
+  clearing amount** (an ID-card/slip page the reader took for a bill) it takes the figures from the first retired bill that has one.
+- **Edits**: an edited field gets confidence 1 and loses its `unreadable` mark; `deriveStaleVatRate` only ever corrects a wrong stored
+  rate **to 7** when 7% exactly explains the typed (1)/(2) (the rule's own satang maths) — it never clears a rate, because a cleared rate
+  switches R-VAT-RATE-001 off. **A re-read keeps every field a person edited, and the whole money group** (so (4) never disagrees with a
+  typed (1)).
+- **Doubts after confirmation**: `lowConfidenceFields(bill, role)` is empty once the **preparer** has confirmed; finance keeps them. The
+  panel says "ผู้จัดทำตรวจแล้ว" instead of claiming the reader was sure.
+- **Opus 5.5 review** found and had fixed: the VAT-clearing hole, a merge losing a receipt's money, (4) drifting after a re-read, finance
+  losing the doubts, the old "บิลใหม่จะแทนที่ทั้งสองใบ" text, wrong survivor after a month change. **Not done**: the merge target list shows
+  Bill IDs only (no seller/amount); the header badge "อ่านชัดทุกช่อง" ignores low-confidence fields (older); `loadReadEdits` drops the
+  "แก้เอง" marks after a re-read; one edit after confirming brings every doubt back (by design).
+- Webapp 1,853+ tests pass; verified in the code and service tests, **not clicked through on a real merge** (the walkthrough would send pages
+  to the reader).
+
 ### 2026-11-12 (buyer name: สำนักงานใหญ่ at the end is no longer required or added)
 
 - **Owner:** the trailing สำนักงานใหญ่ is out of the buyer-name check. Webapp `normalizeCompanyName` strips it (tone mark on ใหญ่ optional)
