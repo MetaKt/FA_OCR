@@ -18,6 +18,7 @@ sys.path[:0] = [str(ROOT / "src")]
 
 import arith
 import certlink
+import company_reader as C
 import degeneracy
 import docdate
 import doctypes
@@ -155,10 +156,32 @@ def _gemini(call, deadline, doing, *args, **kwargs):
             code, f"gemini {exc.status} while {doing}: {exc.message}") from exc
 
 
+def _company(call, deadline, doing, *args, **kwargs):
+    """One call to the company AI server under the deadline, its failures sorted into the two kinds.
+
+    Unconfigured is terminal for the request. A busy server (429, a lease that never came) and a
+    server fault are worth the caller's retry; a refusal it will repeat is not.
+    """
+    unready = config.company_unready()
+    if unready:
+        raise Terminal("READER_NOT_CONFIGURED", f"company reader: {unready}")
+    deadline.check(doing)
+    try:
+        with _deadline_aware(deadline, doing):
+            return call(*args, settings=config.company_settings(),
+                        until=time.perf_counter() + _step_timeout(deadline, doing), **kwargs)
+    except C.CompanyError as exc:
+        code = "MODEL_BUSY" if exc.status == 429 else "READER_FAILED"
+        raise (Retryable if exc.retryable else Terminal)(
+            code, f"company server {exc.status} while {doing}: {exc.message}") from exc
+
+
 def _read(image, deadline, doing, seed, reader="local"):
     """One stage-1 call, under the deadline. Pulled out because a looped page gets read twice."""
     if reader == "gemini":
         return _gemini(G.transcribe, deadline, doing, image)
+    if reader == "company":
+        return _company(C.transcribe, deadline, doing, image, seed=seed)
     deadline.check(doing)
     with _deadline_aware(deadline, doing):
         return ocr_page(image, build_prompt(figure_language="English"),
@@ -180,8 +203,10 @@ def extract_page(image, page_index, deadline, seed=42, page_count=None, rerender
     It selects extra stage-2 rules; None means the shared prompt, which is what every request
     got before 2026-09-01.
 
-    `reader` is "local" or "gemini" (src/gemini_reader.py). Either way the transcript goes through
-    the same degeneracy check here and the candidates through the same guards in `run`.
+    `reader` is "local", "gemini" (src/gemini_reader.py) or "company" (src/company_reader.py, IT's
+    AI server). Whichever it is, the transcript goes through the same degeneracy check here -- and,
+    for the two greedy readers, the same re-read at another size -- and the candidates through the
+    same guards in `run`.
     """
     where = f"page {page_index + 1}" + (f" of {page_count}" if page_count else "")
     doing = f"reading {where}"
@@ -255,6 +280,8 @@ def extract_page(image, page_index, deadline, seed=42, page_count=None, rerender
     doing = f"extracting {where}"
     if reader == "gemini":
         reduced = _gemini(G.extract, deadline, doing, text, category=category)
+    elif reader == "company":
+        reduced = _company(C.extract, deadline, doing, text, category=category, seed=seed)
     else:
         deadline.check(doing)
         with _deadline_aware(deadline, doing):

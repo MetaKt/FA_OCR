@@ -34,7 +34,7 @@ MODEL_BASE_URL = os.environ.get("MODEL_BASE_URL", "http://localhost:11434")
 # in serving/pipeline.py runs on either answer -- that is why Gemini is called from here and not
 # from the webapp. A request names its reader in the `x-reader` header (the webapp's admin switch
 # sends it); this is only the default for a request that names none.
-READERS = ("local", "gemini")
+READERS = ("local", "gemini", "company")
 READER = os.environ.get("READER", "local").strip().lower() or "local"
 
 # The same three variables the webapp reads, so one .env feeds both (scripts/start-local.ps1 in
@@ -63,6 +63,65 @@ def gemini_unready():
     if GEMINI_MODE not in GEMINI_MODES:
         return f"GEMINI_MODE must be one of {', '.join(GEMINI_MODES)}"
     return None
+
+# --- the company AI server (src/company_reader.py) --------------------------------------------------
+# IT's shared server: a lease service that loads a model on request, then an OpenAI-style endpoint on
+# the port the lease names. MODELCTL_URL and MODEL_HOST are the names their own scripts use, so what
+# IT sends can be pasted in as it is. Stage 1 is their typhoon-ocr3b lease; stage 2 is their
+# qwen27-vllm lease (both names taken from IT's own sample scripts). Stage 2's chat model name is the
+# one the lease reply carries, as in their sample, unless COMPANY_STAGE2_MODEL says otherwise.
+COMPANY_CTL_URL = os.environ.get("MODELCTL_URL", "http://192.168.3.181:8095").strip()
+COMPANY_HOST = os.environ.get("MODEL_HOST", "192.168.3.181").strip()
+COMPANY_STAGE1_LEASE = os.environ.get("COMPANY_STAGE1_LEASE", "typhoon-ocr3b").strip()
+COMPANY_STAGE1_MODEL = os.environ.get("COMPANY_STAGE1_MODEL", "scb10x/typhoon-ocr1.5-3b").strip()
+COMPANY_STAGE2_LEASE = os.environ.get("COMPANY_STAGE2_LEASE", "qwen27-vllm").strip()
+COMPANY_STAGE2_MODEL = os.environ.get("COMPANY_STAGE2_MODEL", "").strip()
+COMPANY_LEASE_TTL = _int("COMPANY_LEASE_TTL", 600)
+# A lease can wait on a model loading or on another person's job; this is passed to IT's server as its
+# `wait`. Past it is "busy, ask again", not an outage, and a long wait only eats the request's own deadline.
+COMPANY_ACQUIRE_TIMEOUT_S = _int("COMPANY_ACQUIRE_TIMEOUT_S", 120)
+# 1.25, not the 1.1 in IT's script: it is the value the local reader was measured at, and 1.1 let a
+# ruled form fall into a dash-row loop (see ocr_pipeline.ocr_page).
+COMPANY_REPEAT_PENALTY = float(os.environ.get("COMPANY_REPEAT_PENALTY", "1.25") or 1.25)
+# Merged into the stage-2 request last. The default asks a Qwen3 chat template not to think, as the
+# local reader does (`think: false`); a server that does not know the key ignores it. Set to {} or
+# to whatever IT's server wants once that is known.
+COMPANY_STAGE2_EXTRA = os.environ.get("COMPANY_STAGE2_EXTRA",
+                                      '{"chat_template_kwargs": {"enable_thinking": false}}')
+
+
+def _company_extra():
+    import json
+    try:
+        value = json.loads(COMPANY_STAGE2_EXTRA or "{}")
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def company_unready():
+    """Why the AI server cannot be used right now, or None when it can."""
+    if not (COMPANY_CTL_URL and COMPANY_HOST):
+        return "MODELCTL_URL / MODEL_HOST is not set"
+    if not (COMPANY_STAGE1_LEASE and COMPANY_STAGE1_MODEL and COMPANY_STAGE2_LEASE):
+        return "COMPANY_STAGE1_LEASE / COMPANY_STAGE1_MODEL / COMPANY_STAGE2_LEASE is empty"
+    if _company_extra() is None:
+        return "COMPANY_STAGE2_EXTRA is not a JSON object"
+    return None
+
+
+def company_settings():
+    from company_reader import Settings
+    # Origin only, as IT's own script now does: a MODELCTL_URL pasted with a path on the end would
+    # otherwise become .../path/models/{lease}/acquire.
+    from urllib.parse import urlsplit
+    parts = urlsplit(COMPANY_CTL_URL)
+    ctl = f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else COMPANY_CTL_URL
+    return Settings(ctl_url=ctl, host=COMPANY_HOST,
+                    stage1_lease=COMPANY_STAGE1_LEASE, stage1_model=COMPANY_STAGE1_MODEL,
+                    stage2_lease=COMPANY_STAGE2_LEASE, stage2_model=COMPANY_STAGE2_MODEL,
+                    ttl=COMPANY_LEASE_TTL, acquire_timeout=COMPANY_ACQUIRE_TIMEOUT_S,
+                    repeat_penalty=COMPANY_REPEAT_PENALTY, stage2_extra=_company_extra() or {})
 
 # --- their contract ---------------------------------------------------------------------------
 # `$env:CONTRACT_SCHEMA` -- the path to their bill-extraction.schema.json -- is the one knob that
@@ -117,6 +176,9 @@ MAX_CONCURRENT = _int("MAX_CONCURRENT", 1)
 # (`list(load_pages(...))`), so each in-flight request holds its pages: ~6.75 MB per page at
 # TARGET_DIM=1500, i.e. ~95 MB for a 14-page chunk, ~380 MB across four.
 MAX_CONCURRENT_GEMINI = _int("MAX_CONCURRENT_GEMINI", 4)
+# The company AI server is shared with other people's jobs and a model on it is leased, not ours, so
+# the starting value is the cautious one. Raise it only once IT says how many leases it can hand out.
+MAX_CONCURRENT_COMPANY = _int("MAX_CONCURRENT_COMPANY", 1)
 MAX_BODY_MB = _int("MAX_BODY_MB", 40)
 MAX_BODY_BYTES = MAX_BODY_MB * 1024 * 1024
 

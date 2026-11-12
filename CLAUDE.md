@@ -357,6 +357,27 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-11-12 (a third reader: IT's company AI server)
+
+- **`x-reader: company`** — `src/company_reader.py`. IT's shared server runs Typhoon OCR 1.5 3B and a Qwen 27B
+  (`qwen27-vllm`, model name taken from the lease reply). Protocol from IT's own scripts: `POST {MODELCTL_URL}/models/{lease}/acquire`
+  (`ttl`, `wait`) -> chat call on `{MODEL_HOST}:{port}/v1/chat/completions` -> `release`. **A lease per call**, released in a
+  `finally`. Every guard after the reading runs unchanged, including the re-read at another size on a looped page.
+- **Settings** (`serving/config.py`): `MODELCTL_URL`, `MODEL_HOST` (IT's names; defaults are their LAN addresses),
+  `COMPANY_STAGE1_LEASE/MODEL`, `COMPANY_STAGE2_LEASE/MODEL`, `COMPANY_STAGE2_EXTRA` (default `enable_thinking: false`, as in IT's
+  sample), `COMPANY_LEASE_TTL`, `COMPANY_ACQUIRE_TIMEOUT_S`, `COMPANY_REPEAT_PENALTY` (1.25, not IT's 1.1), `MAX_CONCURRENT_COMPANY` (1).
+- **Webapp**: provider `ai_server` ("เซิร์ฟเวอร์ AI บริษัท") in the admin switch; needs no Gemini setting; chunk size 7 until its speed is measured.
+  Removing the local option later is one entry in each of: `AiProviderSchema`, `AI_PROVIDERS`, the switch's `OPTIONS`.
+- **Opus 5.5 review, applied**: answers checked against the schema *as sent* (no `pattern`); every call under one absolute deadline
+  (`until`); lease port validated as an int; non-JSON lease reply and missing `model` handled; model error text never echoed (R18);
+  penalty sent as both `repeat_penalty` and `repetition_penalty`; retry is warmer (0.3) and skipped under 30 s left; parser tolerates a
+  lone `</think>` and prose around a fence.
+- **Not verified**: nothing has run against the real server (unreachable from this laptop on 2026-11-12). Unknown: whether Typhoon is
+  served by vLLM or llama.cpp (which penalty name counts), whether `response_format` is enforced, the seconds per page, and whether
+  swapping the two leases per page is slow. **Known gaps**: `/health` still returns 503 without Ollama (must change when local is
+  removed); `start-local.ps1` hands over only `GEMINI_*`, so a non-default `COMPANY_*` must be set in the model server's own environment.
+- `eval/test_company.py` (57). Do not commit the webapp's untracked `test_companyservermodel_api.py` (holds a local sample path).
+
 ### 2026-11-10 (owner's review of the TEAM-CM test set)
 
 - **"Can't upload to Gemini" was the Gemini key's prepaid credits running out** — Google answers **402** before

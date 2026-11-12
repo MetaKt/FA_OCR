@@ -49,7 +49,8 @@ app = FastAPI(title="ADV Clear — bill extraction", version="1.0.0",
 # half of why they are separate rather than one larger pool.
 # Keyed off config.READERS, so a reader added without a limit of its own fails at import rather than
 # with a KeyError on the first request that happens to use it.
-_slot_limits = {"local": config.MAX_CONCURRENT, "gemini": config.MAX_CONCURRENT_GEMINI}
+_slot_limits = {"local": config.MAX_CONCURRENT, "gemini": config.MAX_CONCURRENT_GEMINI,
+                "company": config.MAX_CONCURRENT_COMPANY}
 _slots = {reader: asyncio.Semaphore(_slot_limits[reader]) for reader in config.READERS}
 
 ACCEPTED = ("application/pdf", "image/png", "image/jpeg", "image/jpg",
@@ -102,6 +103,11 @@ async def _startup():
     # "every authenticated request 401s while the bad-token check passes", which is hard to tell
     # from a broken endpoint. Comparing eight hex characters settles it in seconds, and a
     # truncated SHA-256 gives nothing away.
+    unready = config.company_unready()
+    log.info("company ai server=%s max_concurrent=%d",
+             f"ready ctl={config.COMPANY_CTL_URL} stage1={config.COMPANY_STAGE1_MODEL} "
+             f"stage2={config.COMPANY_STAGE2_MODEL}" if unready is None else f"off ({unready})",
+             config.MAX_CONCURRENT_COMPANY)
     log.info("auth token fingerprint=%s from %s",
              config.token_fingerprint(), config.AUTH_TOKEN_SOURCE)
 
@@ -129,6 +135,7 @@ async def health():
     return {"status": "ok", "stage1": config.STAGE1_MODEL, "stage2": config.STAGE2_MODEL,
             "maxConcurrent": config.MAX_CONCURRENT,
             "maxConcurrentGemini": config.MAX_CONCURRENT_GEMINI,
+            "maxConcurrentCompany": config.MAX_CONCURRENT_COMPANY,
             "inferenceDeadlineSeconds": config.INFERENCE_DEADLINE_S}
 
 
@@ -221,6 +228,9 @@ def _model_headers(reader):
     if reader == "gemini":
         return {"X-Model-Name": f"{config.GEMINI_MODEL}:{config.GEMINI_MODE}",
                 "X-Model-Version": "gemini-api"}
+    if reader == "company":
+        return {"X-Model-Name": f"{config.COMPANY_STAGE1_MODEL}+{config.COMPANY_STAGE2_MODEL}",
+                "X-Model-Version": "company-ai-server"}
     return {"X-Model-Name": f"{config.STAGE1_MODEL}+{config.STAGE2_MODEL}",
             "X-Model-Version": f"{_model_versions.get(config.STAGE1_MODEL, 'unknown')}+"
                                f"{_model_versions.get(config.STAGE2_MODEL, 'unknown')}"}
