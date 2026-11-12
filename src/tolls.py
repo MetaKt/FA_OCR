@@ -86,7 +86,7 @@ UNPARSED_CONFIDENCE = 0.45
 
 # Two layouts, both real. EXAT and กรมทางหลวง print flat text with `Receipt Running No :`; BEM
 # prints an HTML table whose first row is `No.`. The number is the ticket's identity in both.
-_RUNNING_FLAT = re.compile(r"Receipt\s+Running\s+No\s*[:：]?\s*(\d{6,})", re.I)
+_RUNNING_FLAT = re.compile(r"Receipt\s+Running\s+No(?:\s*[:：])?\s*(\d{6,})", re.I)   # not `\s*[:：]?\s*`: quadratic on a run of spaces
 _RUNNING_TABLE = re.compile(r"<td>\s*No\.?\s*</td>\s*<td>\s*(\d{6,})\s*</td>", re.I)
 
 # `Baht(Vat Included) 80.00` and `<td>Baht(Vat Included)</td><td>50.00</td>`. The wording of the
@@ -157,6 +157,74 @@ def parse_tickets(transcript):
         stamp = after(dates, position, limit)
         tickets.append({"ref": ref, "amount": money[1], "vatIncluded": money[0] == "vat included",
                         "date": stamp[0] if stamp else None})
+    # A label the strict reader could not take a number from means it read the page only in part: one
+    # ticket written inline and the next in the table form, say. Its short list would stand at full
+    # confidence, so the whole page goes to the table reader, and if that refuses too, to nothing --
+    # which sends the page to the reader's own rows, capped for review.
+    if tickets and len(_LABEL_RUNNING.findall(text)) > len(_RUNNING_FLAT.findall(text)):
+        return _parse_side_by_side(text)
+    return tickets or _parse_side_by_side(text)
+
+
+# The company AI server's Typhoon writes tickets that sit side by side as ONE table, each label's value
+# behind a line break or a cell tag -- `Receipt Running No :<br/>NUMBER`,
+# `Baht(Vat Included)</td><td colspan="3">20.00`, `Date Time<br/>13/07/2026` -- and the second ticket's
+# number is printed before the first ticket's amount. Neither of the layouts above reads that: the
+# labels are not followed directly by their values, and "the first amount after this number and
+# before the next" misses the first ticket. Measured on DT10-B (P06690 p200), 2026-11-12: the real
+# page was worth 45 baht, nothing parsed, and the reader's own rows summed to 40.
+#
+# Used only when the strict parsers found nothing, so a page they read is read exactly as before.
+_GAP = r"(?:\s|<[^>]*>)*"
+_LABEL_RUNNING = re.compile(r"Receipt\s+Running\s+No", re.I)
+_LABEL_AMOUNT = re.compile(r"Baht\s*\(\s*(?:Vat Included|Non Vat)\s*\)", re.I)
+_LABEL_DATE = re.compile(r"Date\s*Time", re.I)
+# `(?:\s*[:：])?` rather than `\s*[:：]?`: with the gap's own `\s` after it, a long run of spaces could
+# be split between the two in quadratically many ways.
+_RUNNING_LOOSE = re.compile(r"Receipt\s+Running\s+No(?:\s*[:：])?" + _GAP + r"(\d{6,})", re.I)
+_AMOUNT_LOOSE = re.compile(r"Baht\s*\(\s*(Vat Included|Non Vat)\s*\)" + _GAP + r"([\d,]+\.\d{2})", re.I)
+_DATE_LOOSE = re.compile(r"Date\s*Time" + _GAP + r"(\d{2})/(\d{2})/(\d{4})", re.I)
+# `\Z` so an unclosed table ends the block instead of making every later `<table` rescan to the end.
+_TABLE = re.compile(r"<table\b.*?(?:</table>|\Z)", re.I | re.S)
+
+
+def _parse_side_by_side(text):
+    """Tickets from a table that lays several side by side, paired by position.
+
+    Inside one `<table>` the i-th number, the i-th amount and the i-th date belong to the i-th ticket.
+    That is trusted only when every label has exactly one value -- the label counts equal the value
+    counts, and the three are equal to each other -- because a value skipped over or read from the
+    wrong cell leaves the counts equal and the pairing wrong, and one wrong total is worse than none.
+
+    It is all-or-nothing for the page. Every ticket label on the page must land in a table that pairs
+    cleanly, and a reprint of a ticket must agree with the first print on its amount; anything else
+    returns nothing, and the caller falls back to the reader's own rows, which are capped for review.
+    The first print of a ticket that does agree wins, and the copy is dropped by its number.
+    """
+    tickets, seen, captured = [], {}, 0
+    for block in _TABLE.findall(text):
+        refs = _RUNNING_LOOSE.findall(block)
+        amounts = _AMOUNT_LOOSE.findall(block)
+        dates = _DATE_LOOSE.findall(block)
+        if not refs:
+            continue
+        if (len(_LABEL_RUNNING.findall(block)) != len(refs) or len(_LABEL_AMOUNT.findall(block)) != len(amounts)
+                or len(_LABEL_DATE.findall(block)) != len(dates)
+                or not (len(refs) == len(amounts) == len(dates))):
+            return []
+        captured += len(refs)
+        for ref, (kind, amount), stamp in zip(refs, amounts, dates):
+            value = float(amount.replace(",", ""))
+            if ref in seen:
+                if seen[ref] != value:
+                    return []                     # a "copy" that disagrees is more likely a mispair
+                continue
+            seen[ref] = value
+            tickets.append({"ref": ref, "amount": value, "vatIncluded": kind.lower() == "vat included",
+                            "date": _iso(*stamp), "loose": True})
+    # A ticket label outside any table, or inside one nested in another, was never looked at.
+    if captured != len(_LABEL_RUNNING.findall(text)):
+        return []
     return tickets
 
 
@@ -213,7 +281,8 @@ def ticket_images(transcript):
     and a page where images far outnumber tickets is worth a reviewer's eye.
     """
     text = transcript or ""
-    return len(_RUNNING_FLAT.findall(text)) + len(_RUNNING_TABLE.findall(text))
+    strict = len(_RUNNING_FLAT.findall(text)) + len(_RUNNING_TABLE.findall(text))
+    return strict or sum(len(_RUNNING_LOOSE.findall(b)) for b in _TABLE.findall(text))
 
 
 def _runs(pages):
@@ -271,18 +340,26 @@ def apply_tolls(candidates, transcripts, category, page_field="chunkPageIndex"):
 
     report, merged_out, consumed = [], [], set()
     for run in _runs(toll_pages):
-        tickets, seen = [], set()
+        tickets, seen, unread = [], set(), []
         for page in run:
-            for ticket in parse_tickets(transcripts[page]):
+            found = parse_tickets(transcripts[page])
+            if not found and any(c.get(page_field) == page for c in candidates):
+                unread.append(page)           # a page with bills on it that parsed no ticket
+            for ticket in found:
                 if ticket["ref"] not in seen:
                     seen.add(ticket["ref"])
                     tickets.append(ticket)
+        if unread:
+            # Summing only the pages that parsed would drop the others' rows in silence, at full
+            # confidence. Better the reader's own rows for the whole run, capped for review.
+            tickets = []
 
         owners = [c for c in candidates if c.get(page_field) in run]
         if not owners:
             continue
 
         parsed = bool(tickets)
+        loose = parsed and any(t.get("loose") for t in tickets)
         if not parsed:
             # No layout this module can parse -- a punch-card coupon sheet. The reader has already
             # split the coupons into rows of its own, so sum those.
@@ -297,7 +374,7 @@ def apply_tolls(candidates, transcripts, category, page_field="chunkPageIndex"):
         dates = sorted(t["date"] for t in tickets if t["date"])
         # Everything the merged row states is capped when the coupons came from the reader's rows
         # rather than from printed tickets. See UNPARSED_CONFIDENCE.
-        stated = 0.9 if parsed else UNPARSED_CONFIDENCE
+        stated = 0.9 if parsed and not loose else UNPARSED_CONFIDENCE
 
         base["_pages"] = sorted(set(run) | {p for c in owners for p in R.page_span(c, page_field)})
         base[page_field] = run[0]
@@ -321,7 +398,7 @@ def apply_tolls(candidates, transcripts, category, page_field="chunkPageIndex"):
         consumed.update(id(c) for c in owners)
         merged_out.append(base)
         report.append({"pages": run, "tickets": len(tickets), "total": total,
-                       "rowsReplaced": len(owners), "source": "tickets" if parsed else "rows",
+                       "rowsReplaced": len(owners), "source": ("tickets-side-by-side" if loose else "tickets") if parsed else "rows",
                        "copiesDropped": (sum(ticket_images(transcripts[p]) for p in run)
                                          - len(tickets)) if parsed else len(owners) - len(tickets)})
 

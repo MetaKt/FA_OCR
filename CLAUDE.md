@@ -357,6 +357,55 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-11-12 (tolls: the company server's side-by-side ticket table)
+
+- **Measured on the real server, DT10-B (true total 45):** its Typhoon writes two tickets side by side in one `<table>` with values
+  behind `<br/>` / cell tags, and the second ticket's number precedes the first's amount. Neither strict parser read it, so the
+  reader's own rows were summed — **40**, Qwen having read one 25.00 as 20.00. Also measured: the loop guard fired and the 2000 px
+  re-read recovered the page, as on the local path. **DT10-A (coupon sheet) is unread** by this Typhoon at every size — same model,
+  same known defect; Gemini is the reader that gets it.
+- **`tolls._parse_side_by_side`**, used only when the strict parsers find nothing (or read a page only in part): the i-th number, amount
+  and date of one table are one ticket. **Refuses (returns nothing) unless** every label has exactly one value, the three counts agree,
+  every `Receipt Running No` label on the page landed in such a table, and a reprint of a ticket agrees on its amount. Refusing sends the
+  page to the reader's own rows, capped at 0.45.
+- **Its result is capped at 0.45 too** (`source=tickets-side-by-side`): it rests on one real page. Lifting the cap is one line in
+  `apply_tolls` once more pages have been seen.
+- **A run where one page parsed and another with bills on it did not** is now summed from the reader's rows for the whole run, capped —
+  before, the unparsed page's rows were consumed silently at 0.9 (older defect, found by the Opus review).
+- Strict `_RUNNING_FLAT` changed to `No(?:\s*[:：])?\s*` (same matches; was quadratic on a long run of spaces, verified by fuzz).
+- `eval/test_tolls.py` 78 -> 103. Real DT10-B after the fix: 45.00 at 0.45. **Not re-run on the real server after the second round of
+  review fixes** (they cannot touch that page: strict finds nothing there).
+
+### 2026-11-12 (a copy needs its original — and an Opus review of the day's work)
+
+- **Owner: a bill printed สำเนา must have its original attached.** Model side `doctypes.apply_copy_marks` now
+  writes **"(สำเนา)" into `documentType`** — a value rewrite, which the 2026-10-31 A4 entry said it would never
+  do, so it is bounded: only a mark in the **first 600 characters** (the heading), never when **any page of the
+  bill prints ต้นฉบับ/original**, and `COPY_NOT_A_STAMP` gained `ถ่ายสำเนา`, `สำเนาถึง/ส่ง/หนังสือ/สัญญา/ใบอนุญาต`,
+  `แนบสำเนา`, `copy paper`, `customer/merchant/bank copy`. Capping is unchanged. **`สำเนาใบกำกับ…` is deliberately
+  NOT excluded** — that is how a real copy invoice is headed. Not re-measured on the 138 pages (only the 47
+  stored transcripts exist); the review's false-positive cases are in `test_doctypes.py` instead.
+- **Webapp**: rule **`R-COPY-001`** (`copy_requires_original`, ruleset `2026-11-12-baseline-rules.csv`, 36 rules),
+  new evidence role **`original_document`** ("ต้นฉบับเอกสาร", set by a person only; in the extraction contract
+  enum, `SETTABLE_EVIDENCE_ROLES`, the attach panel). Migrations **0043** (`bill_evidence` role + rule type) and
+  **0044** (`upload_batches.target_evidence_role` — attaching the original goes through a batch; 0043 alone
+  refused it). **Applied to the local DB only**; the new rule set is published locally, `2026-10-04` retired.
+  Once an original is attached, `isFullTaxInvoice(…, originalAttached)` grants the VAT credit again.
+- **R-COPY-001 is `exception` / `exception_allowed true`, chosen by analogy to R-SLIP-001 — NOT confirmed by
+  FA.** Flip to `error` in the CSV if a lost original should not be waivable. Also open with FA: should a copy
+  waived by exception stay without VAT credit (today it does).
+- **Review fixes**: a re-read neither withdraws nor lets the reader write `original_document`; a person's
+  correction of `documentType` (`field_edits`) survives a re-read, otherwise any evidence move would bring a
+  false tag back; the lock banner re-claims on activity if this person held the set (two tabs / return from
+  idle) and `assertFree` takes the same `for update` as `beat`.
+- **Known, left as is**: the tag shows in the GL description / Bill Detail / FM-05 text (L1); the ผังหมวด
+  checklist never lists the original as *missing* (`evidenceSchedule` only knows `required_evidence` and
+  `conditional_evidence`), so only the failed rule says so (L2); **one** attached original clears the copy check
+  for the **whole** bill (L3). The model contract copies (`contract/`, Downloads, webapp `docs/handover`) were
+  regenerated and are identical.
+- **The other window's `src/tolls.py` / `eval/test_tolls.py` edits were in progress during this work** and are
+  not part of these commits.
+
 ### 2026-11-12 (a third reader: IT's company AI server)
 
 - **`x-reader: company`** — `src/company_reader.py`. IT's shared server runs Typhoon OCR 1.5 3B and a Qwen 27B
@@ -544,7 +593,7 @@ Newest first. **Add an entry whenever behaviour changes.**
   built here; A2/A3 wait on the company list and job-code format, A10 on which build was demoed, A11 on
   the login talk with พี่นพ and an email channel. A1, A13–A16 are not code.
 - **A4, model side — a page printed สำเนา caps `documentType` (and `vat` when > 0) at 0.45.**
-  `doctypes.copy_marked` / `apply_copy_marks`, run right after `apply_document_types`. **Confidence only,
+  `doctypes.copy_marked` / `apply_copy_marks`, run right after `apply_document_types`. **Confidence only (see 2026-11-12: a heading mark now also tags documentType),
   no value rewritten**: the stamp cannot say which document on the page it marks. Excluded phrases were
   measured, not guessed — on the 94 transcripts the word is mostly สำเนาบัตรประชาชน / สำเนาถูกต้อง (ID
   cards) and the toll ticket's กรุณาทำสำเนา. **3 of 47 golden pages flag**, each a real copy label or a form

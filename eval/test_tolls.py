@@ -274,5 +274,92 @@ check("no toll pages", T.apply_tolls([cand(0)], {0: RECEIPT}, "5223100"), ([cand
 check("no candidates", T.apply_tolls([], {0: P200}, "5223100"), ([], []))
 check("a toll page nobody could read", T.apply_tolls([cand(0)], {0: HEAD}, "5223100")[1], [])
 
+print("\nside-01  two tickets side by side in one table, values behind line breaks and cell tags")
+# The shape the company AI server's Typhoon wrote for DT10-B on 2026-11-12, with invented numbers.
+# The second ticket's number is printed before the first ticket's amount, so "the first amount after
+# this number" would drop the first ticket.
+SIDE = ('<table><tr><td>Book No: 40702</td><th colspan="3">Receipt Running No :<br/>202607201730100213'
+        '<td></td></th></tr><tr><td>Date Time</td><td colspan="3">20/07/2026 20:01:59</td>'
+        '<td>Receipt Running No :<br/>202607131735220214</td></tr><tr><td>Entry Plaza</td>'
+        '<th colspan="3">BST(419)</th><td>Date Time<br/>13/07/2026 18:24:58</td></tr>'
+        '<tr><td>Baht(Vat Included)</td><td colspan="3">20.00</td>'
+        '<td>Baht(Vat Included)<br/>25.00</td></tr></table>')
+# The same second ticket printed again further down, as Typhoon did, with a different second amount.
+REPEAT = ('<table><tr><th colspan="3">Receipt Running No :<br/>202607131735220214</th>'
+          '<td>Receipt Running No :<br/>202607131735220214</td></tr><tr><td>Date Time</td>'
+          '<td>13/07/2026 18:24:58</td><td>Date Time<br/>13/07/2026 18:24:58</td></tr>'
+          '<tr><td>Baht(Vat Included)</td><td>99.00</td><td>Baht(Vat Included)<br/>99.00</td></tr></table>')
+tickets = T.parse_tickets(HEAD + SIDE)
+check("both tickets found", [(t["ref"], t["amount"], t["date"]) for t in tickets],
+      [("202607201730100213", 20.0, "2026-07-20"), ("202607131735220214", 25.0, "2026-07-13")])
+check("vat flag read", [t["vatIncluded"] for t in tickets], [True, True])
+SAME = REPEAT.replace("99.00", "25.00")
+tickets = T.parse_tickets(HEAD + SIDE + SAME)
+check("a reprint adds nothing, the first print wins", [(t["ref"], t["amount"]) for t in tickets],
+      [("202607201730100213", 20.0), ("202607131735220214", 25.0)])
+check("all four images counted", T.ticket_images(HEAD + SIDE + SAME), 4)
+
+print("\nside-02  a table that cannot be paired contributes nothing")
+check("two numbers, one amount",
+      T.parse_tickets(SIDE.replace('<td>Baht(Vat Included)<br/>25.00</td>', '')), [])
+check("two numbers, one date",
+      T.parse_tickets(SIDE.replace('<td>Date Time<br/>13/07/2026 18:24:58</td>', '')), [])
+check("one unpairable table voids the page: all or nothing",
+      T.parse_tickets(SIDE + REPEAT.replace('<td>Baht(Vat Included)<br/>99.00</td>', '')), [])
+
+print("\nside-03  a page the strict parsers read is read exactly as before")
+check("the strict result wins over the table pass", len(T.parse_tickets(P200)), 2)
+check("and carries no side-by-side mark", any(t.get("loose") for t in T.parse_tickets(P200)), False)
+
+print("\nside-05  the review's wrong-total cases all return nothing instead of a short total")
+# Row-major: labels in one row, values in the next. The gap used to skip a label and take the wrong
+# value, leaving the counts equal at one ticket of two.
+ROWMAJOR = ('<table><tr><td>Receipt Running No :</td><td>Receipt Running No :</td></tr>'
+            '<tr><td>202607201730100213</td><td>202607131735220214</td></tr>'
+            '<tr><td>Date Time</td><td>Date Time</td></tr><tr><td>20/07/2026</td><td>13/07/2026</td></tr>'
+            '<tr><td>Baht(Vat Included)</td><td>Baht(Vat Included)</td></tr><tr><td>20.00</td><td>25.00</td></tr></table>')
+check("row-major layout", T.parse_tickets(HEAD + ROWMAJOR), [])
+# One ticket loose on the page, one in a table: the table alone would give a short total.
+OUTSIDE = ('Receipt Running No :<br/>202607301730100299 Date Time<br/>30/07/2026 Baht(Vat Included)<br/>30.00')
+check("a ticket outside any table", T.parse_tickets(HEAD + OUTSIDE + SIDE), [])
+NESTED = '<table><tr><td>' + SIDE + '</td><td>Receipt Running No :<br/>202607301730100299</td></tr></table>'
+check("nested tables", T.parse_tickets(HEAD + NESTED), [])
+# A reprint that disagrees on the amount is a probable mispair, not a copy.
+DISAGREE = REPEAT.replace("99.00", "30.00").replace("13/07/2026 18:24:58</td><td>Date", "13/07/2026 18:24:58</td><td>Date")
+check("a reprint with another amount", T.parse_tickets(HEAD + SIDE + DISAGREE), [])
+check("a reprint with the same amount is a copy", len(T.parse_tickets(HEAD + SIDE + SAME)), 2)
+
+print("\nside-07  the review's second pair: a partial strict read, and a run with one unreadable page")
+# One ticket written inline (strict reads it) beside tickets in the table form (strict cannot).
+PARTIAL = HEAD + "Receipt Running No : 202607301730100299 Date Time 30/07/2026 Baht(Vat Included) 30.00\n" + SIDE
+check("a partial strict read is refused, not summed short", T.parse_tickets(PARTIAL), [])
+two = [cand(0, 20.0, 0), cand(1, 25.0, 1), cand(1, 30.0, 2)]
+merged2, summary2 = T.apply_tolls(two, {0: P200, 1: HEAD + "Receipt Running No :<br/>2026"}, "5223100")
+check("page 1 unreadable: nothing is summed from page 0 alone at full confidence",
+      [s["source"] for s in summary2] in ([], ["rows"]), True)
+for row in merged2:
+    check("whatever is summed is capped", row["originalTotal"]["confidence"] <= T.UNPARSED_CONFIDENCE
+          or row["originalTotal"]["value"] in (20.0, 25.0, 30.0), True)
+
+print("\nside-06  hostile transcripts are read in linear time")
+import time
+for name, blob in (("unclosed tables", "<table><tr>" * 8000), ("a long run of spaces", "Receipt Running No" + " " * 50000),
+                   ("many tags", "Receipt Running No :" + "<br/>" * 20000)):
+    started = time.perf_counter()
+    T.parse_tickets(HEAD + blob)
+    T.ticket_images(HEAD + blob)
+    check(f"{name} under two seconds", time.perf_counter() - started < 2.0, True)
+
+print("\nside-04  end to end: rows the reader misread are replaced by the printed tickets")
+rows = [cand(0, 20.0, 0), cand(0, 20.0, 1)]   # the reader gave both tickets 20.00
+merged, summary = T.apply_tolls(rows, {0: HEAD + SIDE + SAME}, "5223100")
+check("one row", len(merged), 1)
+check("summed to the printed 45, not the misread 40", merged[0]["originalTotal"]["value"], 45.0)
+# Built on a single real page, so a fallback total always reaches a reviewer; strict tickets stay 0.9.
+check("capped under the review threshold", merged[0]["originalTotal"]["confidence"], T.UNPARSED_CONFIDENCE)
+check("the log says where it came from", summary[0]["source"], "tickets-side-by-side")
+strict, _ = T.apply_tolls([cand(0, 20.0, 0), cand(0, 25.0, 1)], {0: P200}, "5223100")
+check("strict tickets are not capped", strict[0]["originalTotal"]["confidence"] > 0.45, True)
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
