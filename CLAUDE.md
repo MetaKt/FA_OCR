@@ -357,6 +357,23 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-11-12 (webapp: the evidence PDF opens with FA's own forms; next round keeps its number; "ให้บัญชี")
+
+- **Evidence PDF** (`lib/export/evidencePdf.ts`): the ป.3 and ใบรายละเอียด were plain text tables. They are now drawn like FA's references
+  (`samples\ทดลอง\1.1` / `1.2`): letterhead + FM-FA-05, the set's facts across the top, account codes outside the left edge, ruled money
+  columns, the advance and the foot beside the table, signature block and CASHITER/CF No./BANK boxes; the detail has the yellow header
+  on every page, yellow รวม rows, a cyan รวมทั้งสิ้น, short Thai dates (`14 ก.ค. 69`), the expense type only on the category heading.
+  Order is ป.3, then รายละเอียด, then the bills (it already was). `PrintedRow.kind` and `PrintedForm.meta` carry what the layout needs;
+  the project's own code (P06690) is read from `Projects`, not the set number. Money is shrunk to fit, **never clipped**.
+  Admin sets get FM-FA-07 and the กรรมการบริหาร signature; **the rest of the admin form (ใบแนบ, ADMIN BU, สถานะ ป.1/2/4) is not drawn** —
+  the template is `Template\TEAM-แบบฟอร์มชุดเคลียร์ค่าใช้จ่ายดำเนินการ (Admin).pdf`. Opus 5.5 reviewed it as an FA user (cut-off totals,
+  overprinted code, missing tick glyph, group headings struck by rules — all fixed and re-rendered); **the fixes were not re-reviewed**.
+- **A next round keeps the running number of the set it continues** (owner): `…26110002-01` → `…26110002-02`, same month only; another
+  month takes the next free number. Migration **0046** puts the round into `jobs_number_key` (applied to the local DB). The round 2
+  already in the local DB (`…26110003-02`) is not renumbered.
+- The button is **ส่งชุดเคลียร์ให้บัญชี** (owner). Other strings still say ให้การเงิน (`ส่งให้การเงินแล้ว`, `ที่จะส่งให้การเงิน`, ReturnNoteBanner,
+  several panels) — only the button and its direct references were changed.
+
 ### 2026-11-12 (webapp: merge dialog, header badge, edit marks, and เอกสารแนบ)
 
 - **Merge dialog** asks what to do with the money (owner's choice): `keep` the original's figures (default; right for a ใบกำกับภาษี + its
