@@ -41,6 +41,7 @@ def filled(transcript):
 check("default-01 identity is TEAM's constant", s2.buyer_identity() is s2.BUYER_IDENTITY)
 check("default-02 prompt untouched", s2.category_prompt(None) == s2.PROMPT)
 check("default-03 TEAM page fills TEAM", filled("ลูกค้า บริษัท ทีม คอนซัลติ้ง")["buyerTaxId"]["value"] == s2.BUYER_TAX_ID)
+check("default-04 TEAM name carries no trailing head office, which has its own field", filled("ลูกค้า บริษัท ทีม คอนซัลติ้ง")["buyerName"]["value"].endswith("(มหาชน)") and filled("ลูกค้า บริษัท ทีม คอนซัลติ้ง")["buyerBranch"]["value"] == "สำนักงานใหญ่")
 
 # ATT's set.
 check("att-01 identity is ATT", as_buyer(ATT, s2.buyer_identity)["TaxId"] == ATT["taxId"])

@@ -482,7 +482,9 @@ name and given none, returned the *seller's* address instead).
 """
 
 BUYER_IDENTITY = {
-    "Name": "บริษัท ทีม คอนซัลติ้ง เอนจิเนียริ่ง แอนด์ แมเนจเมนท์ จำกัด (มหาชน) สำนักงานใหญ่",
+    # No trailing สำนักงานใหญ่ (owner, 2026-11-12): the webapp's name check ignores it, the branch has
+    # its own field, and 31 of the 32 answers in the golden key are written without it.
+    "Name": "บริษัท ทีม คอนซัลติ้ง เอนจิเนียริ่ง แอนด์ แมเนจเมนท์ จำกัด (มหาชน)",
     "Address": "151 ถนนนวลจันทร์ แขวงนวลจันทร์ เขตบึงกุ่ม กรุงเทพมหานคร 10230",
     "TaxId": BUYER_TAX_ID,
     "Branch": "สำนักงานใหญ่",

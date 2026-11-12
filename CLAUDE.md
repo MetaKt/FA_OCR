@@ -357,6 +357,16 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-11-12 (buyer name: สำนักงานใหญ่ at the end is no longer required or added)
+
+- **Owner:** the trailing สำนักงานใหญ่ is out of the buyer-name check. Webapp `normalizeCompanyName` strips it (tone mark on ใหญ่ optional)
+  from both sides before comparing; only the END of the name is forgiven, a suffix-only block is still half-filled, and the tax id is
+  still compared exactly. The model's filled-in TEAM `buyerName` therefore **no longer appends it** (`BUYER_IDENTITY["Name"]`); the
+  branch stays in `buyerBranch`. This reverses the 2026-10-08 choice, which existed only to satisfy the old exact-name check.
+  Expect `buyerName` on the golden key to score *better* (31 of 32 answers are written without it).
+- Existing bills keep their stored R-BUYER-001 result until they are re-checked or edited. Opus 5.5 reviewed both halves; its two
+  findings (a dropped tone mark regressing, a suffix-only block read as blank) are fixed and tested.
+
 ### 2026-11-12 (tolls: the company server's side-by-side ticket table)
 
 - **Measured on the real server, DT10-B (true total 45):** its Typhoon writes two tickets side by side in one `<table>` with values
