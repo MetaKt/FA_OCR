@@ -357,6 +357,23 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-11-12 (webapp: merge dialog, header badge, edit marks, and เอกสารแนบ)
+
+- **Merge dialog** asks what to do with the money (owner's choice): `keep` the original's figures (default; right for a ใบกำกับภาษี + its
+  ใบเสร็จ) or `sum` them (an item split over several bills). The target list shows `Bill ID · seller · ฿amount`. `sum` adds originalTotal /
+  (1) / vatExemptAmount / (2) / (3) / (4) / discount, concatenates line items, records each change as the actor's own `field_edit`, sets
+  confidence 1, **re-derives a stale VAT rate** (like an edit) and **refuses mixed currencies** (`MERGE_CURRENCY_MISMATCH`). A donor's
+  borrowed figures are not counted twice.
+- **Header badge** counts everything the banner lists (rules, signatures, the reader's doubts, a broken equation), so it no longer says
+  "อ่านชัดทุกช่อง" over a warning. **Edit marks ("แก้เอง") now survive a re-read**: `loadReadEdits` dropped its "after the latest read"
+  cutoff (a re-read keeps edited fields) and instead requires the bill to still hold the value the person left.
+- **New document type เอกสารแนบ = evidence role `attachment`**, settable by a person only (organizer checkboxes and the attach panel); a
+  re-read never writes or withdraws it. **Deliberately not `other`**: exceptions offer `other` pages as approval evidence. Migration
+  **0045** (bill_evidence + upload_batches constraints) **applied to the local DB**; the model contract copies were regenerated and are
+  identical (`contract/`, Downloads, webapp `docs/handover/model`). Model side needed no code: `declared_roles` is read live.
+- Opus 5.5 reviewed it; fixed: donor double-count, summing across currencies, stale rates after a sum, dialog wording. **Not re-reviewed
+  after those fixes.** Webapp 1,878 tests pass. Not clicked through on a real merge.
+
 ### 2026-11-12 (webapp: bill numbers have no holes — a freed number is lent on)
 
 - **Owner:** after merging 0002 into 0001 and uploading more, the set read 0001, 0003, 0004, 0005. **Policy reversed**: the spec said a
