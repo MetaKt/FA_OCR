@@ -357,6 +357,19 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-11-13 (later: narrow-screen review page, Back-button guard, set-page advance commas)
+
+- **Bill review at <=900px wide works**: the cause was one `globals.css` rule (`min-height:100dvh` on `main[data-page=bill-review]`, the only non-lifted
+  element) so the page could not scroll and the commit bar sat below the screen. Removed; the stacked panes scroll inside `bill-review-shell` (`SHELL_CSS`),
+  the bar stays at the foot, the header no longer overlaps (`BillReviewHeader` ScopedStyles), the bill-list sheet sits above the bar via a measured
+  `--commit-bar-h`. The reconfirm note moved into the verdict text so the bar no longer jumps 76→121px. Measured by Opus in the browser at 390/768/1024/1280.
+  **Dead CSS:** most of `globals.css` 2314-2336 and 3011-3051 never applies (the unlayered `[data-lifted]{all:revert}` beats `@layer app`).
+- **Back button asks before dropping unsaved edits** (sentinel history entry + capture `popstate` in `BillReviewShell`). **Known limit:** a Back that
+  jumps 2+ entries (`history.go(-2)`, long-press menu) is not caught — Next switches route before popstate fires; `beforeunload` still covers full loads.
+- **Set-page ยอดเงินทดรองจ่าย has commas too** (`AdvanceReceivedForm`; route strips only well-formed grouping, `1,2,3` is refused).
+- 1,926 webapp tests pass. Last small fixes (sheet offset, guard hardening, strict commas) were **not re-reviewed by Opus** after the agent applied them.
+  Not done: summary page is cramped at 768px (pre-existing).
+
 ### 2026-11-13 (webapp: review footer, tax-id display, advance commas, drag-and-drop)
 
 - **Bill review footer** (`BillReviewShell` / `BillFieldsForm` / `ConfirmBillButton`): the "บันทึก N ช่องที่แก้" button moved from the form into the
