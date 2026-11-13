@@ -357,6 +357,17 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-11-13 (webapp: the evidence PDF now draws the Admin form, FM-FA-07)
+
+- **Admin sets' ป.3 and ใบรายละเอียด follow `Template\TEAM-แบบฟอร์มชุดเคลียร์ค่าใช้จ่ายดำเนินการ (Admin).pdf`**: ADM.BU line, ADV.No. + "โปรดแนบสำเนา",
+  สถานะ box (ป.1,2 / ป.4), 4=(1+2-3), MD BU / กรรมการบริหาร / TEAM, the FA/ACC NAME-DATE box, one frame round the sheet; detail has ใบแนบ and
+  ADMIN EXPENSE BU. Admin group headings 5/6/7 now carry the template's "อื่นๆ", "(ป.1 - ป.2)", "(ป.4)" (also in the Excel sheets).
+- **Left blank on purpose** (nothing we hold): วันที่เบิกเงินทดรองจ่าย, the **Job No. / ชื่อ / BU line** (names the project a ป.1-2 / ป.4 cost belongs to),
+  both สถานะ ticks, signatures. **Open for FA:** does ADMIN BU mean the requester's BU (we print that)? Ticking สถานะ from groups 6/7 having bills is possible, not built.
+- **Project form: withholding now prints negative in the PDF** (summary and detail), so 4=(1+2+3) adds up like the Excel sheets; admin keeps it positive (1+2-3).
+  Side money column (advance / รวม / ยอดคงเหลือ) shrinks to fit; a รวม row no longer lands alone at the top of a page; detail headings shrink instead of "…".
+- Opus 5.5 reviewed it as an FA user (7 defects, all fixed except the optional สถานะ ticking). **Fixes not re-reviewed**; verified by rendering admin, millions-scale and project sets. 1,883 tests pass.
+
 ### 2026-11-12 (webapp: the evidence PDF opens with FA's own forms; next round keeps its number; "ให้บัญชี")
 
 - **Evidence PDF** (`lib/export/evidencePdf.ts`): the ป.3 and ใบรายละเอียด were plain text tables. They are now drawn like FA's references
