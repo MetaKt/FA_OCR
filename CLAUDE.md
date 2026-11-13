@@ -363,7 +363,8 @@ Newest first. **Add an entry whenever behaviour changes.**
   สถานะ box (ป.1,2 / ป.4), 4=(1+2-3), MD BU / กรรมการบริหาร / TEAM, the FA/ACC NAME-DATE box, one frame round the sheet; detail has ใบแนบ and
   ADMIN EXPENSE BU. Admin group headings 5/6/7 now carry the template's "อื่นๆ", "(ป.1 - ป.2)", "(ป.4)" (also in the Excel sheets).
 - **Left blank on purpose** (nothing we hold): วันที่เบิกเงินทดรองจ่าย, the **Job No. / ชื่อ / BU line** (names the project a ป.1-2 / ป.4 cost belongs to),
-  both สถานะ ticks, signatures. **Open for FA:** does ADMIN BU mean the requester's BU (we print that)? Ticking สถานะ from groups 6/7 having bills is possible, not built.
+  signatures. **สถานะ is ticked from the form's own groups** (owner, 2026-11-13): ป.1,2 when group 6 holds a figure, ป.4 when group 7 does (`stagesOf`);
+  both can be ticked. **Open for FA:** does ADMIN BU mean the requester's BU (we print that)?
 - **Project form: withholding now prints negative in the PDF** (summary and detail), so 4=(1+2+3) adds up like the Excel sheets; admin keeps it positive (1+2-3).
   Side money column (advance / รวม / ยอดคงเหลือ) shrinks to fit; a รวม row no longer lands alone at the top of a page; detail headings shrink instead of "…".
 - Opus 5.5 reviewed it as an FA user (7 defects, all fixed except the optional สถานะ ticking). **Fixes not re-reviewed**; verified by rendering admin, millions-scale and project sets. 1,883 tests pass.
