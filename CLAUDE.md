@@ -357,6 +357,24 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-11-13 (webapp: review footer, tax-id display, advance commas, drag-and-drop)
+
+- **Bill review footer** (`BillReviewShell` / `BillFieldsForm` / `ConfirmBillButton`): the "บันทึก N ช่องที่แก้" button moved from the form into the
+  commit bar, left of ข้ามไว้ก่อน (React portal into a slot; `BillFieldsForm` gets `saveSlot` + `onDirtyChange`; shown only while edits are unsaved).
+  **Confirm is greyed and `confirm()` returns early while edits are unsaved** ("บันทึกช่องที่แก้ก่อนยืนยัน"); เปิดบิลที่ต้องดูถัดไป is a button.
+  A confirmed bill with unsaved edits says "บันทึกแล้วต้องยืนยันใหม่" (not shown to finance, whose save needs no reconfirmation).
+  **Leaving with unsaved edits asks first**: `beforeunload` plus a document-level click guard (`window.confirm`), one prompt only (`leavingRef`).
+  Back/forward and code-driven navigation are still not guarded. `react-dom` has no types installed: one `@ts-expect-error` in `BillFieldsForm`
+  (becomes a build error once `@types/react-dom` is added — then delete it).
+- **Tax id no longer shown as money**: `isNumericBillField` / `isMoneyBillField` (`packages/domain/src/materialFields.ts`); `ReadEditsPanel` formats
+  only money fields at 2 decimals, rates shown as stored; `readEdits.sameReadValue` compares text exactly (a tax id's leading 0 and an address comma now count as edits).
+- **เปิดชุดเคลียร์ใหม่: ยอดเงินทดรองจ่าย has thousands commas** (`MoneyInput`, blur-formatted; the create route strips them, contract unchanged).
+  `AdvanceReceivedForm` on the set page still has no commas (not done).
+- **Dropzone drag-and-drop works** (`UploadBatchPanel`, covers category page, review queue and attach panel) plus a window-level guard so a near-miss drop does not open the PDF.
+- Workflow: Opus 5.5 planned, three Sonnet agents built, Opus reviewed three times (first 6 defects, then 4, then a browser check). 1,915 tests pass.
+  **Known, not fixed:** bill review breaks at ≤900px wide (pre-existing: the app shell is `overflow:hidden` while `globals.css:3008` expects the page to scroll;
+  the bar ends below the screen at 768px); the bar jumps 76→121px at 1024 when the first edit appears on a confirmed bill.
+
 ### 2026-11-13 (webapp: the evidence PDF now draws the Admin form, FM-FA-07)
 
 - **Admin sets' ป.3 and ใบรายละเอียด follow `Template\TEAM-แบบฟอร์มชุดเคลียร์ค่าใช้จ่ายดำเนินการ (Admin).pdf`**: ADM.BU line, ADV.No. + "โปรดแนบสำเนา",
