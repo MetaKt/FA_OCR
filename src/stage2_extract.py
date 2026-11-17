@@ -229,6 +229,25 @@ def load_categories(path=CATEGORY_RULES):
     return out
 
 
+FORCE_READER_KEY = "forceReader"
+
+
+def forced_reader(category, known=("local", "gemini", "company")):
+    """The reader a category insists on, or None. `"forceReader": "gemini"` on the account code.
+
+    Read live like the rest of this file, and matched through category_key so the webapp's
+    spelling does not matter. A value that is not a known reader is ignored, not guessed at.
+    """
+    if category is None:
+        return None
+    wanted = category_key(category)
+    for code, entry in load_categories().items():
+        if category_key(code) == wanted:
+            value = str(entry.get(FORCE_READER_KEY) or "").strip().lower()
+            return value if value in known else None
+    return None
+
+
 def load_category_rules(path=CATEGORY_RULES):
     """Only the categories that actually say something: {code: rule text}.
 

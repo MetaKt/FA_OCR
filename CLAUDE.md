@@ -357,6 +357,33 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-11-17 (toll category forced to Gemini; 4-page chunks on the company server; release-set button; finance rules)
+
+- **Category 5223100 is read by Gemini whatever the admin switch says** (owner: the company server cannot read toll tickets). `data/category_rules.json`
+  `"forceReader": "gemini"` on the 5223100 entry, read live by `stage2_extract.forced_reader()`, applied in `serving/app.py` `extract()` right after
+  `x-reader` is validated; the concurrency slot, log and pipeline all use the overridden reader. `X-Reader` = reader used, new `X-Reader-Requested` = what
+  the webapp asked. **If Gemini is not ready the request is refused** (400 `READER_NOT_CONFIGURED`, no fallback, nothing sent to Google) — after a restart
+  check the log line `gemini=ready`. `eval/test_forcereader.py` (23). **Restart the model server through `start-local.ps1`.** The webapp still cuts the
+  file by the admin provider's chunk size (4 on the company server), which is fine for Gemini.
+- **Why a 17-page toll file failed** (`PROVIDER_REQUEST_FAILED`): the reader in force was `ai_server`; a 7-page toll chunk ran ~600 s (toll pages run
+  85+ s/page there because looping pages are re-read) and hit `INFERENCE_DEADLINE_S` (504, retried, then `failed_needs_user`). Not credits, not schema.
+  The model server's own log was not readable, so the 504 was inferred from DB timings; the webapp logs `LOCAL_VISION_REQUEST_FAILED status= elapsedMs=`.
+  **Fix:** `AI_SERVER_MAX_PAGES = 4` in `lib/queue/internalWorkerClient.ts` (`maxPagesFor("ai_server")`); applies to NEW uploads only — remove and re-upload a
+  failed file. Do not raise the deadline: the webapp's 660 s client abort leaves ~60 s. **Advice to users:** per file ≤20 pages on the company server (≤30 max,
+  ~8 chunks one after another), 30 pages is fine on Gemini (14/chunk), ~14 on the local laptop; split toll-coupon sheets to ~10 pages. Failed read: สั่งอ่านใหม่
+  once, else นำไฟล์ออก and re-upload split. Still bare: the webapp maps every non-OK status to `PROVIDER_REQUEST_FAILED` (402/504/too-large not distinguished).
+- **A queued re-check can sit behind a long read**: the worker is serial, so a `revalidate_bill` queued by a move waited ~10 min behind that toll chunk —
+  the owner saw R-SLIP-001 persist after refresh although the slip role was attached. Not fixed (would need a separate lane for revalidation).
+- **เสร็จแล้ว · ปล่อยชุด did nothing**: `SetLockBanner.release()` deleted the lock, but the pointerdown that pressed the button set `active`, and the next
+  check-in re-claimed (`claim = wasActive && heldBefore`). Now `release()` clears both and sets `releasedByMe`: the banner turns green
+  "คุณปล่อยชุดแล้ว · ชุดนี้ว่าง" with เริ่มแก้อีกครั้ง and stays released. `tests/SetLockBanner.test.tsx` (2).
+- **Finance edit rules (for the briefing, read from code):** finance/rule_admin (company-matched) can only OPEN a draft/preparing/ready/returned set and its
+  bill table; they cannot edit, confirm, upload or hold the lock (preparer owner/contributor only) and it is not in their queue until sent. In
+  `in_finance_review` finance edits and confirms bills, approves or returns; the preparer is locked out. `approved`: finance may export or return it;
+  `exported` is final. **Suspected inconsistencies, unchanged:** a watcher can edit a draft's header/advance at service level; finance sees no banner
+  explaining why they cannot edit a draft.
+- Tests: model server 18 suites pass, webapp 1,928.
+
 ### 2026-11-13 (later: narrow-screen review page, Back-button guard, set-page advance commas)
 
 - **Bill review at <=900px wide works**: the cause was one `globals.css` rule (`min-height:100dvh` on `main[data-page=bill-review]`, the only non-lifted

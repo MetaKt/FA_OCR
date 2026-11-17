@@ -251,6 +251,18 @@ async def extract(request: Request):
         return _fail(400, "UNKNOWN_READER",
                      f"x-reader must be one of {', '.join(config.READERS)}", False, request_id)
 
+    # A category may insist on a reader (data/category_rules.json "forceReader"): toll tickets are
+    # unreadable by the other models. It wins over the header. If that reader is not ready we refuse
+    # visibly -- never fall back to another reader, never send anything anywhere unconfigured.
+    requested = reader
+    forced = s2.forced_reader(category)
+    if forced:
+        reader = forced
+        if reader == "gemini" and config.gemini_unready():
+            log.warning("id=%s 400 category %s forces gemini but it is not ready", request_id, category)
+            return _fail(400, "READER_NOT_CONFIGURED",
+                         f"category forces the gemini reader: {config.gemini_unready()}", False, request_id)
+
     buyer, buyer_ok = _buyer(request)
     if not buyer_ok:
         return _fail(400, "INVALID_BUYER", "x-buyer must be base64 of {name, address, taxId}", False, request_id)
@@ -310,6 +322,7 @@ async def extract(request: Request):
         "X-Request-Id": request_id,
         **_model_headers(reader),
         "X-Reader": reader,
+        "X-Reader-Requested": requested,
         "X-Processing-Ms": str(elapsed_ms),
         "X-Page-Count": str(n_pages),
         **_category_headers(category),

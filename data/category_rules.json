@@ -150,7 +150,8 @@
     "group": "ค่าใช้จ่ายโครงการ",
     "name": "ค่าเดินทาง ในประเทศ",
     "rule": "",
-    "sumTollTickets": true
+    "sumTollTickets": true,
+    "forceReader": "gemini"
   },
   "5223200": {
     "group": "ค่าใช้จ่ายโครงการ",
