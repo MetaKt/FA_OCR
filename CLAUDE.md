@@ -357,6 +357,26 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-11-23 (status before deploy — read this first)
+
+- **Committed locally, not pushed** (webapp up to `4889bc1`, model side `6139255` + this entry). Webapp 1,928 tests, model 18 suites pass.
+- **2026-11-17, not recorded before:** `PageBody` (`components/lifted/primitives.tsx`) gets `gridAutoRows: max-content` — `TableCard` has
+  `overflow:hidden`, so auto rows squeezed the cards to the screen and clipped them (ผู้ใช้, หมวดค่าใช้จ่าย, finance queue, projects, set list);
+  owner's screenshot confirms the user list now scrolls. **Every on-screen การเงิน became บัญชี** (102 strings, 43 files; owner: the accounting
+  department is strict). Still present in `docs/`, `.claude/skills/adv-clear` scripts (may print it into their Excel), and the DB test user's name.
+- **To make the laptop current:** restart the model server via `start-local.ps1` (check `gemini=ready`), restart worker/Next, check Gemini credits
+  (402 = out), remove and re-upload the failed 17-page toll file.
+- **Not verified in the real app:** toll→Gemini routing, release-set button, wording, Admin PDF, Back guard; e2e never run.
+- **For the company-server deploy:** push both repos; `npm run db:migrate` (0035–0046 exist only on this laptop's DB); set `GEMINI_*` / `COMPANY_*`
+  there (`start-local.ps1` hands over only `GEMINI_*`); `/health` still needs Ollama; company-server speed unmeasured.
+- **Open with FA:** ADMIN BU meaning; R-SLIP-001 on cash bills; R-COPY-001 waivable; the three toll-row defaults.
+- **Built 2026-11-23 (webapp `8638779`):** ป.3 in FA's confirmed format — header from the set (ADV.No. line, project's own name from
+  `Projects.name`, requester, ID No., BU, trip dates; blank when the set holds none), **six signatures** (ผู้บันทึกรายการ / ผู้จัดการโครงการ / DCEO,
+  ผู้ตรวจสอบ (FA-ACC) / ผู้อำนวยการโครงการ / CFO, names blank), a ruled **บาท column**, and the company short name bottom-right
+  (`companies.short_name`, also replaces the admin form's hard-coded TEAM). **Preparer downloads the evidence PDF** on สรุปและส่งงาน once the set is
+  exported (`export.latestPdf`; `fileAccessService` gives owner/contributors the `evidence_pdf` only, never the xlsx). Rendered and checked, not
+  exercised on a real export; 1,932 tests pass.
+
 ### 2026-11-17 (toll category forced to Gemini; 4-page chunks on the company server; release-set button; finance rules)
 
 - **Category 5223100 is read by Gemini whatever the admin switch says** (owner: the company server cannot read toll tickets). `data/category_rules.json`
