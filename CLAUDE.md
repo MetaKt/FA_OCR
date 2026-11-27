@@ -390,6 +390,15 @@ Newest first. **Add an entry whenever behaviour changes.**
   takes the scope from the chosen project (`project.list`), since job.create refuses any other. The ใบเบิก section moved up in their place.
   **เรื่อง is now วัตถุประสงค์** — still the set's `title`, filled from the ใบเบิก's วัตถุประสงค์ในการเดินทาง (`travelPurpose`, added to
   `/v1/requisition`). Existing sets keep their old titles. The ตำแหน่งผู้เบิก list still offers both halves; a wrong half is refused on submit.
+- **2026-11-27, project codes accept `_`** (FA's `EB_Admin` was refused with a raw `{"error":"jobCode"}` page): `normalizeJobCode` allows
+  `[A-Z0-9_-]`; a malformed code now returns to สร้างโครงการใหม่ with a Thai message instead of JSON. Webapp `ad2ebf3`.
+- **2026-11-27, Over** (FA): the requester draws **more than their position's ceiling** by special approval. **A switch, not a position** —
+  an `OVER` position was built first on a misreading (`b4db560`, migration 0048) and reverted; **0049** restores the position constraint and
+  adds `jobs.advance_over_limit`. The switch sits under ตำแหน่งผู้เบิก on เปิดชุดเคลียร์ and in หัวฟอร์ม ป.3 (saved with บันทึกตำแหน่ง); while on,
+  `R-ADVANCE-LIMIT-*` passes, **R-RATIO-120 still applies**, a later round inherits it, and a yellow **Over · เบิกเกินวงเงิน** badge shows beside
+  ผังโครงการ on ใบสรุป ป.3 and beside the set number on สรุปและส่งงาน. Webapp `149279f`, `5f480e2`; 0048 and 0049 applied to the local DB.
+  Switch seen in the browser on both forms; **the badge not yet seen** (no set had it on). 0047's recorded checksum on the local DB was
+  re-recorded after the file was edited post-apply — the company server will apply 0047–0049 fresh.
 
 ### 2026-11-25 (trial link for FA over the office LAN)
 
