@@ -99,6 +99,16 @@ def _company_extra():
     return value if isinstance(value, dict) else None
 
 
+# OpenThai 2.1 OCR on IT's server (2026-11-26): plain text from printed documents, called directly
+# rather than leased (IT's own test script says so). Used only to read a ใบเบิก for เปิดชุดเคลียร์;
+# qwen then picks the fields. Empty switches it off, and the ใบเบิก goes straight to Gemini.
+OPENTHAI_URL = os.environ.get("OPENTHAI_URL", "http://192.168.3.181:8010").strip()
+# A ใบเบิก is read while a person waits on the form, so it gets its own short clock.
+REQUISITION_DEADLINE_S = _int("REQUISITION_DEADLINE_S", 150)
+# The company attempt's share of that clock: past it the Gemini fallback still has time to answer.
+REQUISITION_COMPANY_S = _int("REQUISITION_COMPANY_S", 75)
+
+
 def company_unready():
     """Why the AI server cannot be used right now, or None when it can."""
     if not (COMPANY_CTL_URL and COMPANY_HOST):

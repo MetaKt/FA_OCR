@@ -18,6 +18,7 @@ sys.path[:0] = [str(ROOT / "src")]
 
 import arith
 import certlink
+import dedupe
 import company_reader as C
 import degeneracy
 import docdate
@@ -372,6 +373,12 @@ def run(body, deadline, target_dim=None, seed=42, category=None, reader="local",
         log.info("tolls pages=%s %d ticket(s) from %s summed to %.2f, %d duplicate(s) dropped, "
                  "%d row(s) replaced", row["pages"], row["tickets"], row["source"], row["total"],
                  row["copiesDropped"], row["rowsReplaced"])
+    # One receipt read twice from the same page is one bill: measured 2026-11-26, the company reader
+    # returned such a pair and both were cleared. Only a candidate equal on every identifying field is
+    # folded. Before attach_orphans so its pages are rebuilt on the one kept. See src/dedupe.py.
+    merged, twins = dedupe.apply(merged)
+    for row in twins:
+        log.warning("dedupe pages=%s repeated an earlier candidate on page %s -- dropped", row["pages"], row["keptPage"])
     R.attach_orphans(merged, len(pages))
     R.attach_regions(merged)
     # What each of those pages is, in the contract's evidence vocabulary. Last of the evidence

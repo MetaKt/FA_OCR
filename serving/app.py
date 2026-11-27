@@ -27,6 +27,7 @@ import pipeline
 from pipeline import Deadline, Retryable, Terminal
 
 # Importing pipeline first is what puts src/ on the path; these have to follow it.
+import requisition_reader as R
 import stage2_extract as s2
 import tolls
 
@@ -234,6 +235,80 @@ def _model_headers(reader):
     return {"X-Model-Name": f"{config.STAGE1_MODEL}+{config.STAGE2_MODEL}",
             "X-Model-Version": f"{_model_versions.get(config.STAGE1_MODEL, 'unknown')}+"
                                f"{_model_versions.get(config.STAGE2_MODEL, 'unknown')}"}
+
+
+# A ใบเบิก is one or two pages; a longer file is somebody's whole clearing set dropped in by mistake.
+REQUISITION_MAX_PAGES = 3
+
+
+def _read_requisition(body):
+    """The company server first (OpenThai text -> qwen), then Gemini. Returns (fields, reader, why).
+
+    Blocking, run off the event loop. Either reader failing, or the company one finding nothing it
+    can use (OpenThai reads no handwriting), passes the pages to the next one.
+    """
+    deadline = Deadline(config.REQUISITION_DEADLINE_S)
+    images = [img for _, img in pipeline.rasterise(body, config.TARGET_DIM, deadline)][:REQUISITION_MAX_PAGES]
+    reasons = []
+    if config.OPENTHAI_URL and config.company_unready() is None:
+        until = time.perf_counter() + min(config.REQUISITION_COMPANY_S, max(5.0, deadline.remaining - 30))
+        try:
+            fields = R.read_company(images, config.company_settings(), config.OPENTHAI_URL, until)
+            if R.useful(fields):
+                return fields, "company", None
+            reasons.append("company: nothing useful read")
+        except (R.RequisitionError, httpx.HTTPError) as exc:
+            reasons.append(f"company: {getattr(exc, 'message', type(exc).__name__)}")
+    else:
+        reasons.append("company: not configured")
+    unready = config.gemini_unready()
+    if unready:
+        raise Terminal("READER_NOT_CONFIGURED", "; ".join(reasons + [f"gemini: {unready}"]))
+    if deadline.remaining < 15:
+        raise Retryable("DEADLINE_EXCEEDED", "; ".join(reasons + ["gemini: no time left"]))
+    try:
+        fields = R.read_gemini(images, config.GEMINI_API_KEY, config.GEMINI_MODEL, timeout=deadline.remaining)
+    except R.RequisitionError as exc:
+        raise Retryable("READER_FAILED", "; ".join(reasons + [exc.message])) from exc
+    return fields, "gemini", "; ".join(reasons)
+
+
+@app.post("/v1/requisition")
+async def requisition(request: Request):
+    """One ใบเบิกเงินทดรองจ่าย in, its header facts out, to fill เปิดชุดเคลียร์ (FA, 2026-11-26).
+
+    Not a bill extraction: no contract schema, no guards, and nothing kept. Every value lands in a
+    box a person checks before the set is opened.
+    """
+    request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
+    started = time.perf_counter()
+    if not _authorised(request):
+        return _fail(401, "UNAUTHORISED", "missing or invalid bearer token", False, request_id)
+    content_type = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if content_type and content_type not in ACCEPTED:
+        return _fail(400, "UNSUPPORTED_MEDIA_TYPE", f"{content_type!r} is not accepted", False, request_id)
+    body = await request.body()
+    if not body:
+        return _fail(400, "EMPTY_BODY", "request body is empty", False, request_id)
+    if len(body) > config.MAX_BODY_BYTES:
+        return _fail(413, "PAYLOAD_TOO_LARGE", f"exceeds the {config.MAX_BODY_MB} MB limit", False, request_id)
+    try:
+        fields, reader, fell_back = await asyncio.to_thread(_read_requisition, body)
+    except Terminal as exc:
+        log.info("id=%s requisition 400 %s", request_id, exc.code)
+        return _fail(400, exc.code, exc.message, False, request_id)
+    except Retryable as exc:
+        log.warning("id=%s requisition 503 %s", request_id, exc.code)
+        return _fail(503, exc.code, exc.message, True, request_id)
+    except Exception as exc:
+        log.exception("id=%s requisition 500 %s", request_id, type(exc).__name__)
+        return _fail(500, "INTERNAL_ERROR", type(exc).__name__, True, request_id)
+    elapsed_ms = int((time.perf_counter() - started) * 1000)
+    # The reasons a reader was passed over carry no document content (R18): status codes and labels.
+    log.info("id=%s requisition 200 reader=%s ms=%d%s", request_id, reader, elapsed_ms,
+             f" fell_back=({fell_back})" if fell_back else "")
+    return JSONResponse(content={"requisition": fields}, headers={
+        "X-Request-Id": request_id, "X-Reader": reader, "X-Processing-Ms": str(elapsed_ms)})
 
 
 @app.post("/v1/extract")

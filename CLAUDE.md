@@ -65,6 +65,7 @@ PDF bytes
   -> personlink     folds an ID card into the wage receipt it evidences
   -> slips          folds a transfer slip into the payment it proves
   -> tolls          sums a trip's expressway tickets into one row (category 5223100 only)
+  -> dedupe         one receipt read twice from one page is one bill
   -> doctypes       tags each page's evidence role from its printed heading
   -> payee          decides company / individual from the seller's own name
   -> regions        assigns which pages each bill covers; attaches orphan pages
@@ -100,6 +101,8 @@ before anything is sent.
 | `src/payee.py` | `payeeType` — company / individual (ภ.ง.ด.53 vs ภ.ง.ด.3), from sellerName + sellerTaxId |
 | `src/docdate.py` | a `documentDate` year the set cannot have — day and month kept, confidence capped at 0.45 |
 | `src/gemini_reader.py` | Gemini as the reader (REST, no SDK); nothing after the reading lives here |
+| `src/requisition_reader.py` | a ใบเบิก for เปิดชุดเคลียร์: OpenThai text -> qwen, Gemini fallback (`POST /v1/requisition`) |
+| `src/dedupe.py` | a candidate repeating an earlier one on the same page, every identifying field equal, is dropped |
 | `serving/app.py` | HTTP, auth, concurrency, error taxonomy |
 | `serving/pipeline.py` | the orchestration above; the only place stages are wired |
 | `serving/config.py` | every knob, all from env; nothing else reads `os.environ` |
@@ -134,7 +137,7 @@ just that field.
 ## Running it
 
 ```bash
-for t in tolls payee doctypes slips personlink category arith degeneracy retry regions merge certlink docdate reader docnumber buyer; do .venv/Scripts/python.exe eval/test_$t.py; done
+for t in tolls payee doctypes slips personlink category arith degeneracy retry regions merge certlink docdate reader docnumber buyer company forcereader requisition dedupe; do .venv/Scripts/python.exe eval/test_$t.py; done
 ```
 
 ```powershell
@@ -356,6 +359,48 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 ## Changelog
 
 Newest first. **Add an entry whenever behaviour changes.**
+
+### 2026-11-26 (FA's UAT feedback: slip after approval, ใบเบิก read on เปิดชุดเคลียร์, signer names, Gemini fallback, lost pages and duplicates)
+
+- **Slip after approval** (owner, reverses 2026-09-30): อนุมัติ no longer waits for the transfer slip. After approval a set that moves money
+  **either way** (returned to the company, or paid to the employee) waits for the preparer's slip; finance **ยืนยัน** closes it, or sends the slip
+  back with a reason. Balance 0 or "rest goes to the next round" closes at อนุมัติ. Derived, not new statuses: `packages/domain/src/settlement.ts`
+  (`settlementState`), jobs columns `settlement_confirmed_*`, `return_slip_rejected_*` (migration **0047**, applied to the local DB). Actions
+  `finance.confirmSettlement` / `finance.rejectReturnSlip` (route `/api/finance/jobs/[id]/settlement`); `job.attachReturnSlip` allowed until confirmed
+  and **left out of the set lock** on purpose (only finance may hold an approved set). The finance queue also lists approved sets whose slip waits (`stage`).
+  Excel/PDF still made by finance after อนุมัติ.
+- **Approve / export cards** moved to the top of สรุปและอนุมัติ, styled as the one action card (navy edge, big blue button); a WorkList blocker
+  with no guidance no longer prints its code (`RETURN_SLIP_MISSING` showed to FA).
+- **ป.3 signer names**: six `signer_*` columns + `project_title` (the ใบเบิก's own project name, printed over the project's stored name). ผู้บันทึกรายการ
+  defaults to the preparer's `users.name`; ผู้ตรวจสอบ (FA-ACC) is written at อนุมัติ from the approver's name, before the snapshot. PD → ผู้อำนวยการโครงการ,
+  MDBU → ผู้จัดการโครงการ (owner). Editable on เปิดชุดเคลียร์ and the ป.3 header form; printed in the PDF (and four of them in the Excel ใบสรุป).
+- **ใบเบิก read on เปิดชุดเคลียร์**: choosing the file fills the form's empty boxes (`RequisitionPrefill`, route `/api/advance-requisition/read`) from the
+  model server's new **`POST /v1/requisition`** (`src/requisition_reader.py`): **OpenThai 2.1 OCR** (`OPENTHAI_URL`, default `http://192.168.3.181:8010`,
+  no lease, printed text only) → **qwen** via the lease picks the fields; Gemini when that fails or reads nothing. Nothing is stored by the read.
+  `eval/test_requisition.py` (22). **Not run against the real OpenThai or company server** (unreachable from this laptop).
+- **Gemini fallback for bills** (owner: "if any bill reading fails, fall back to Gemini"): `internalWorkerClient.extractWithProvider` re-reads a chunk
+  with `x-reader: gemini` when the company or local reading fails **or returns zero bills**. Log `READER_FALLBACK_TO_GEMINI`. Needs the Gemini key and
+  data policy on the model server, else the first failure stands.
+- **Lost pages, measured in the local DB**: 35 pages in 6 files sat in no bill; **every one was in a chunk the company reader answered with zero bills**
+  (e.g. pages 8–30 of one 30-page file) while the file read "succeeded". The zero-bill fallback above is the fix; pages already lost stay lost (re-upload).
+- **Duplicates, measured**: one receipt returned twice from one page (same amount/date, same extraction) → two bills. `src/dedupe.py` drops a later
+  candidate equal on every identifying field on a shared page (seller name required), after tolls, before attach_orphans. `eval/test_dedupe.py` (9).
+- Webapp tests updated for the reversed slip rule; model suites all pass. **Not clicked through in the browser; nothing committed.**
+- **2026-11-27, เปิดชุดเคลียร์ (owner):** the ผังหมวด cards are shown only when the preparer has no project yet; otherwise `/api/jobs/create`
+  takes the scope from the chosen project (`project.list`), since job.create refuses any other. The ใบเบิก section moved up in their place.
+  **เรื่อง is now วัตถุประสงค์** — still the set's `title`, filled from the ใบเบิก's วัตถุประสงค์ในการเดินทาง (`travelPurpose`, added to
+  `/v1/requisition`). Existing sets keep their old titles. The ตำแหน่งผู้เบิก list still offers both halves; a wrong half is refused on submit.
+
+### 2026-11-25 (trial link for FA over the office LAN)
+
+- IT is busy, so no login or server move yet; FA tries the webapp on this laptop at `http://<laptop LAN IP>:3000`. **Webapp test-mode login has no
+  passwords** (anyone could sign in as any email, or any role via `test-google-id-token:email:role`). Added `UAT_ACCESS_CODE`: when set, the test
+  credential needs the code (`accessCode` in the body, login page shows a box) and the role claim is ignored. Unset = old behaviour. Webapp, uncommitted;
+  tests in `authRoute.test.ts` / `GoogleLogin.test.tsx` pass (run with `--config vitest.workspace.ts --project web`).
+- `apps/web/.env` now: `APP_ORIGIN` = the LAN IP (**must be edited and the web app restarted whenever the IP changes**, or saves fail `INVALID_ORIGIN`),
+  `AUTH_TEST_EMAIL` = two accounts `uat-preparer@` / `uat-finance@example.com` (created in the local DB), `UAT_ACCESS_CODE`. Old env at `.env.pre-uat`.
+  `next.config.ts` gains `allowedDevOrigins`. Model server stays on 127.0.0.1. **To go back to solo use: restore `.env.pre-uat`, restart.**
+- Windows Firewall rule for port 3000 needs an admin shell (the laptop is on the Domain profile, not Private).
 
 ### 2026-11-23 (status before deploy — read this first)
 
