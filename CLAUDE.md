@@ -404,6 +404,10 @@ Newest first. **Add an entry whenever behaviour changes.**
   to the invoice before it as a leftover page — `regions.attach_orphans` attaches a page the reader returned no bill for; a guard for a page with
   its own printed heading was proposed and is **not built** (owner wants its consequences explained first). The two re-uploads that failed
   (`PROVIDER_REQUEST_FAILED`, 30/11 13:43–13:56) predate the model server's current start (16:27) — cause unconfirmed.
+- **2026-12-01, later: trial login back on** (FA is still testing and must switch between preparer and finance): `apps/web/.env` restored to the trial
+  accounts (`AUTH_TEST_MODE=true`, `AUTH_TEST_EMAIL`, `UAT_ACCESS_CODE`) and `ETIMESHEET_AUTH_URL` commented out, so the login page shows the old buttons
+  and no e-Timesheet form. **No code was reverted** — everything is env-driven. To go back to e-Timesheet: copy `.env.etimesheet` over `.env` and restart the
+  web app. Sets opened by real e-Timesheet logins are not visible to the `uat-` accounts unless their company matches.
 - **Unknowns for the first live login (closed, see above):** IT's note shows only a success, so a wrong password is *assumed* to come back as
   `authenticated:false`; if it comes back as an HTTP error or HTML instead, FA would see "ติดต่อ e-Timesheet ไม่ได้" and the
   5-try pause never counts. A failed connection now logs `ETIMESHEET_UNAVAILABLE` with the cause code (a certificate code
