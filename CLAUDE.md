@@ -425,6 +425,9 @@ Newest first. **Add an entry whenever behaviour changes.**
   files read from now on; old sets are not back-filled.
 - **`dedupe.py` no longer compares line items** (P06498 p17: two bills equal on every figure, date, seller and tax id, one line's unit price
   misread 41.49/47.49). `test_dedupe` 10 checks; all model suites pass; model server restarted. Webapp 1,958 tests pass.
+- **Evidence pane "ไม่สามารถแสดงตัวอย่างเอกสารได้ · เปิดไฟล์ต้นฉบับ" until a reload** (FA, P06782 bill 0008): `EvidenceViewer` re-drew on
+  every new evidence array and never cancelled the running pdf.js render, so two renders hit one canvas. Now keyed on file + page and the
+  old render is cancelled (webapp `2842650`). Cause inferred from the code, not reproduced; a dev rebuild mid-load gives the same message.
 - **Unknowns for the first live login (closed, see above):** IT's note shows only a success, so a wrong password is *assumed* to come back as
   `authenticated:false`; if it comes back as an HTTP error or HTML instead, FA would see "ติดต่อ e-Timesheet ไม่ได้" and the
   5-try pause never counts. A failed connection now logs `ETIMESHEET_UNAVAILABLE` with the cause code (a certificate code
