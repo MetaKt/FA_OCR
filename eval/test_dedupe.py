@@ -38,9 +38,13 @@ check("reported", report, [{"pages": [17], "keptPage": 17}])
 
 print("\ndup-02  anything that differs keeps both")
 for name, other in (("amount", bill(17, clearingAmount=170.0)), ("number", bill(17, originalDocumentNumber="A2")),
-                    ("date", bill(17, documentDate="2026-10-21")), ("items", bill(17, lineItems=[{"description": "น้ำ", "amount": 170.1}])),
+                    ("date", bill(17, documentDate="2026-10-21")), ("seller", bill(17, sellerName="ร้านอื่น")),
                     ("another page", bill(18))):
     check(name, len(dedupe.apply([bill(17), other])[0]), 2)
+
+print("\ndup-05  line items misread on one copy do not keep a second bill (P06498 p17, 2026-12-01)")
+misread = bill(17, lineItems=[{"description": "อาหาร", "amount": 172.13, "unitPrice": 47.49}])
+check("one kept", len(dedupe.apply([bill(17), misread])[0]), 1)
 
 print("\ndup-03  two blank readings are never folded (no seller name)")
 blank = bill(17, sellerName=None)

@@ -9,7 +9,7 @@ asks a person afterwards.
 The rule is deliberately narrow, because two genuine bills on one page do exist (several coupons on a
 sheet, a cash bill stapled to a receipt): a later candidate is dropped only when it shares a page with
 an earlier one AND agrees with it on every field that identifies a bill -- the money, the date, the
-document and book numbers, the seller, and the line items. A seller name is required, so two blank
+document and book numbers, and the seller (not the line items, since 2026-12-01). A seller name is required, so two blank
 readings are never folded into one. Anything that differs keeps both.
 
 Runs after `tolls`, which already sums and de-duplicates a toll sheet by its printed numbers, and
@@ -23,9 +23,13 @@ import regions as R
 PAGE_FIELD = "chunkPageIndex"
 
 # Every field that says which bill this is. Two candidates equal on all of them are the same paper.
+# Line items are NOT among them (2026-12-01): they are the noisiest thing read, and P06498 page 17 came
+# back as two bills equal on every figure, the date, the seller and its tax id, differing only in one
+# line's unit price (41.49 vs 47.49) -- the same fuel receipt, cleared twice. Two real bills on one page
+# that agree on all the money, the date, both numbers and the seller are not a case worth keeping apart.
 IDENTITY = ("originalTotal", "clearingAmount", "amountBeforeVat", "vat", "withholdingTax", "discount",
             "documentDate", "originalDocumentNumber", "documentBookNumber", "sellerTaxId", "sellerName",
-            "currency", "lineItems")
+            "currency")
 
 
 def _value(candidate, field):

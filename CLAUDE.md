@@ -415,6 +415,16 @@ Newest first. **Add an entry whenever behaviour changes.**
   email, though Claude ran it). Webapp 1,954 tests pass. **Found in the same check, not fixed:** WHT.pdf / PPV files show 0 pages 0 bills because
   they were แนบไฟล์ onto bills (WHT.pdf onto 0008 **as สลิปโอนเงิน**, which wrongly satisfies the slip rule); discarding the second bill of an
   invoice+receipt pair drops that page from every bill (P06782, P06788); `ค่าวัสดุ-ซีอาร์ซี.pdf` was never re-sent after 30/11.
+- **No page drops out of an upload any more** (owner: "the total pages sometimes do not fully come out"). Measured across the local DB: pages in
+  no bill all came from **chunks the reader returned 0 bills for** (P06755 24 pages, P06791 23, P06498 5, P06782 3, SP0024 1, P06315 1) — sampled,
+  every one a non-bill (ป.3 cover, contract, memo, photos, mailing list, 50 ทวิ, slip), but they vanished from the set and its evidence PDF. The
+  model's `attach_orphans` only reaches inside one chunk. Now `finalize_source` calls `extractionService.attachUnlinkedPages`: each such page goes
+  onto the nearest active bill of the **same file** (the one before it, else the first after) as **เอกสารแนบ** (`attachment`, which a re-read
+  never writes or withdraws); a confirmed receiver goes back to unconfirmed and is re-checked. A file with no bill at all keeps its pages under
+  ยังไม่ผูกกับบิล, which now counts only pages on no active bill. Owner declined a "pages the reader found no bill in" note on the bill. Applies to
+  files read from now on; old sets are not back-filled.
+- **`dedupe.py` no longer compares line items** (P06498 p17: two bills equal on every figure, date, seller and tax id, one line's unit price
+  misread 41.49/47.49). `test_dedupe` 10 checks; all model suites pass; model server restarted. Webapp 1,958 tests pass.
 - **Unknowns for the first live login (closed, see above):** IT's note shows only a success, so a wrong password is *assumed* to come back as
   `authenticated:false`; if it comes back as an HTTP error or HTML instead, FA would see "ติดต่อ e-Timesheet ไม่ได้" and the
   5-try pause never counts. A failed connection now logs `ETIMESHEET_UNAVAILABLE` with the cause code (a certificate code
