@@ -388,7 +388,11 @@ Newest first. **Add an entry whenever behaviour changes.**
 - **The owner's own login is admin, all companies** (owner): a `users` row by the owner's employee number with a
   placeholder email `<number>@pending.invalid`; the first e-Timesheet login swaps in the real email (`signInEtimesheet`,
   webapp `ab1a6f3`). The same placeholder works for anyone else who must be set up before their first login.
-- **Unknowns for the first live login:** IT's note shows only a success, so a wrong password is *assumed* to come back as
+- **Verified live 2026-12-01 by the owner:** a correct e-Timesheet login signs in (Node trusts the server's certificate),
+  the placeholder email was replaced by the real `@team.co.th` one with `rule_admin` / all companies kept, and a wrong
+  password shows รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง — so e-Timesheet does answer `authenticated:false`, and the 5-try pause
+  counts. The two unknowns below are closed; kept for the record.
+- **Unknowns for the first live login (closed, see above):** IT's note shows only a success, so a wrong password is *assumed* to come back as
   `authenticated:false`; if it comes back as an HTTP error or HTML instead, FA would see "ติดต่อ e-Timesheet ไม่ได้" and the
   5-try pause never counts. A failed connection now logs `ETIMESHEET_UNAVAILABLE` with the cause code (a certificate code
   names a TLS trust problem). **For the company-server deploy:** a production build sets the session cookie Secure, so it
