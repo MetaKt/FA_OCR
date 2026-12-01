@@ -392,6 +392,7 @@ Newest first. **Add an entry whenever behaviour changes.**
   the placeholder email was replaced by the real `@team.co.th` one with `rule_admin` / all companies kept, and a wrong
   password shows รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง — so e-Timesheet does answer `authenticated:false`, and the 5-try pause
   counts. The two unknowns below are closed; kept for the record.
+- **On-screen ฝ่ายบัญชี → แผนกบัญชี** (owner): 40 strings in 23 webapp files, tests included; 1,951 tests pass.
 - **Unknowns for the first live login (closed, see above):** IT's note shows only a success, so a wrong password is *assumed* to come back as
   `authenticated:false`; if it comes back as an HTTP error or HTML instead, FA would see "ติดต่อ e-Timesheet ไม่ได้" and the
   5-try pause never counts. A failed connection now logs `ETIMESHEET_UNAVAILABLE` with the cause code (a certificate code
