@@ -385,6 +385,9 @@ Newest first. **Add an entry whenever behaviour changes.**
   whether Node accepts the server's TLS certificate. The owner's own old dev sets (owner `meta22888@…`) are not shared
   trial sets, so an e-Timesheet login under a company email will not see them. **Plain http on the LAN**: real passwords
   cross the office network unencrypted to this laptop until the app moves behind HTTPS.
+- **The owner's own login is admin, all companies** (owner): a `users` row by the owner's employee number with a
+  placeholder email `<number>@pending.invalid`; the first e-Timesheet login swaps in the real email (`signInEtimesheet`,
+  webapp `ab1a6f3`). The same placeholder works for anyone else who must be set up before their first login.
 - **Unknowns for the first live login:** IT's note shows only a success, so a wrong password is *assumed* to come back as
   `authenticated:false`; if it comes back as an HTTP error or HTML instead, FA would see "ติดต่อ e-Timesheet ไม่ได้" and the
   5-try pause never counts. A failed connection now logs `ETIMESHEET_UNAVAILABLE` with the cause code (a certificate code
