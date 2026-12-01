@@ -105,6 +105,47 @@ check("2/2 alone is not a marker", M.page_marker("จำนวน 2/2 ชิ้�
 check("implausible 5/2 rejected", M.page_marker("หน้า 5/2"), None)
 check("no marker", M.page_marker("บิลเงินสด"), None)
 
+print("\nsame-seller  two stapled invoices, same shop and date, page 1's number never extracted")
+# FA's P06595 set (2026-12-01): two CRC tax invoices on consecutive pages, each printing หน้าที่ 1/1
+# and its own NWMIE number. Seller and date agree, page 1's number came back null, so the field rule
+# alone joined them and the second invoice's total was lost.
+CRC = ("ใบกำกับภาษี/ใบเสร็จรับเงิน บริษัท ซีอาร์ซี ไทวัสดุ หน้าที่ 1/1 เลขที่ {n} วันที่ 01/10/2026 "
+       "ที่อยู่ เลขที่ 151 ถนน นวลจันทร์ สาขาที่ 00049 เลขที่ประจำตัวผู้เสียภาษี 0105555021215 Order No. -NWM-202018768")
+# originalTotal is null on both, as read in the real set (the model put the money in clearingAmount),
+# so no total conflict stops the field rule from joining them.
+two = [(1, [bill(None, "บริษัท ซีอาร์ซี ไทวัสดุ จำกัด", None, "2026-10-01")]),
+       (2, [bill("NWMIE26100291832", "บริษัท ซีอาร์ซี ไทวัสดุ จำกัด", None, "2026-10-01")])]
+check("without transcripts the fields still join (the old behaviour)", len(M.merge_pages(two)), 1)
+out = M.merge_pages(two, transcripts={1: CRC.format(n="NWMIE26100291588"), 2: CRC.format(n="NWMIE26100291832")})
+check("the pages' own numbers keep them apart", len(out), 2)
+check("page 2 keeps its own number", [c["originalDocumentNumber"]["value"] for c in out], [None, "NWMIE26100291832"])
+out = M.merge_pages(two, transcripts={1: "บริษัท ซีอาร์ซี ไทวัสดุ หน้าที่ 1/1", 2: "บริษัท ซีอาร์ซี ไทวัสดุ หน้าที่ 1/1"})
+check("1/1 on both pages alone keeps them apart", len(out), 2)
+out = M.merge_pages(two, transcripts={1: "บริษัท ซีอาร์ซี ไทวัสดุ", 2: "บริษัท ซีอาร์ซี ไทวัสดุ หน้าที่ 1/1"})
+check("1/1 on either page keeps them apart", len(out), 2)
+
+print("\nsame-number  a real continuation is left alone")
+out = M.merge_pages([(0, [bill("INV-0001234", "ร้านสิบสอง", None, "2026-07-03")]),
+                     (1, [bill(None, None, 4500.0, None, vat=294.39)])],
+                    transcripts={0: "เลขที่ INV-0001234 หน้า 1/2", 1: "เลขที่ INV-0001234 รวมทั้งสิ้น หน้า 2/2"})
+check("shared number + markers still join", len(out), 1)
+out = M.merge_pages([(0, [bill("INV-88", "ร้านสี่", 900, "2026-07-09")]),
+                     (1, [bill("INV-88", "ร้านสี่", None, None)])],
+                    transcripts={0: "เลขที่ INV-88", 1: "ต่อ"})
+check("a page printing no number is no evidence", len(out), 1)
+
+print("\nprinted-number  only a document number counts, not an address, a tax id or an order")
+check("CRC page 1", sorted(M.printed_numbers(CRC.format(n="NWMIE26100291588"))), ["NWMIE26100291588"])
+check("house number is not a document number", M.printed_numbers("ที่อยู่ เลขที่ 151 ถนนนวลจันทร์"), set())
+check("tax id label is not เลขที่", M.printed_numbers("เลขประจำตัวผู้เสียภาษี 0105555021215"), set())
+check("table cell label", sorted(M.printed_numbers("<td>เลขที่</td>\n<td>IV2610-0042</td>")), ["IV2610-0042"])
+check("markdown bold label", sorted(M.printed_numbers("**เลขที่ :** IV2610-0042")), ["IV2610-0042"])
+check("empty page", M.printed_numbers(None), set())
+check("1/1", M.whole_document("หน้าที่ 1/1"), True)
+check("Page 1 of 1", M.whole_document("Page 1 of 1"), True)
+check("1/10 is not 1/1", M.whole_document("หน้า 1/10"), False)
+check("2/2 is not 1/1", M.whole_document("หน้า 2/2"), False)
+
 print("\nstrip_internal  bookkeeping keys never reach the response")
 out = M.merge_pages([(0, [bill("X", "ร้าน", None, "2026-07-01")]),
                      (1, [bill("X", "ร้าน", 50, None)])])

@@ -53,6 +53,60 @@ def page_marker(transcript):
     return None
 
 
+# A page that says it is the whole document: `หน้าที่ 1/1`, `Page 1 of 1`. CRC's tax invoices print
+# it on every page, so a stapled stack of them reads "1/1, 1/1, 1/1". A page that is complete by its
+# own account cannot be the continuation of the page before it, nor have another page continue it.
+_WHOLE_DOCUMENT = re.compile(r"(?:หน้า(?:ที่)?|page)\s*1\s*(?:/|of|จาก)\s*1(?!\d)", re.I)
+
+# The number a page prints for itself, found by its label. Deliberately the narrow labels: a bare
+# `No.` is also the Order No., the PO and the book number, and none of those say which document
+# this is. Blank layout first, as stage2_extract does -- a table puts the label and the value in
+# neighbouring cells.
+_PRINTED_NUMBER = re.compile(
+    r"(?:เลขที่ใบกำกับภาษี|เลขที่ใบกำกับ|เลขที่ใบเสร็จ(?:รับเงิน)?|เลขที่เอกสาร|เลขที่"
+    r"|Receipt\s+Running\s+No|Tax\s+Invoice\s+No|Invoice\s*(?:No|Number)|Document\s+No|BILL\s*NO)"
+    r"[\s:.]*([A-Z0-9][A-Z0-9\-/]{5,})", re.I)
+_LAYOUT = re.compile(r"<[^>]*>|[|*]")
+
+
+def whole_document(transcript):
+    """True if the page itself says it is page 1 of 1."""
+    return bool(transcript) and _WHOLE_DOCUMENT.search(transcript) is not None
+
+
+def printed_numbers(transcript):
+    """The document numbers a page prints under a document-number label, upper-cased.
+
+    A real number has at least four digits and six characters, which leaves out a house number
+    (`เลขที่ 151`), a handwritten book number and a postcode. Empty when the page prints none, and
+    that is no evidence either way.
+    """
+    if not transcript:
+        return set()
+    found = set()
+    for m in _PRINTED_NUMBER.finditer(_LAYOUT.sub(" ", transcript)):
+        number = m.group(1).upper().strip("-/")
+        if sum(ch.isdigit() for ch in number) >= 4:
+            found.add(number)
+    return found
+
+
+def separate_documents(text_a, text_b):
+    """True if the two pages' own text says they are different documents.
+
+    Two routes, each needing nothing from the model's extraction -- which is the point: the
+    model can fail to read a number off a page, but the number is still in the transcript.
+    1. Either page says `1/1`, so it is complete and cannot continue or be continued.
+    2. Both pages print a document number and not one of them is shared. A continuation repeats its
+       header, so the same bill's pages share their number; two stapled invoices do not.
+    Pages that print no number, or one in common, are left to the field evidence below.
+    """
+    if whole_document(text_a) or whole_document(text_b):
+        return True
+    left, right = printed_numbers(text_a), printed_numbers(text_b)
+    return bool(left) and bool(right) and left.isdisjoint(right)
+
+
 def _value(candidate, field):
     wrapped = candidate.get(field)
     return wrapped.get("value") if isinstance(wrapped, dict) else wrapped
@@ -172,10 +226,12 @@ def merge_pages(per_page, transcripts=None, page_field="chunkPageIndex"):
             if (merged and position == 0 and previous_page is not None
                     and page_index == previous_page + 1):
                 tail = merged[-1]
-                if tail.get("_lastOnPage") and same_bill(
+                if (tail.get("_lastOnPage")
+                        and not separate_documents(transcripts.get(previous_page), transcripts.get(page_index))
+                        and same_bill(
                         tail, candidate,
                         page_marker(transcripts.get(previous_page)),
-                        page_marker(transcripts.get(page_index))):
+                        page_marker(transcripts.get(page_index)))):
                     _fill(tail, candidate)
                     R.widen(tail, page_index, page_field)
                     joined = True

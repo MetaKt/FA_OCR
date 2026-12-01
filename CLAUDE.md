@@ -393,6 +393,17 @@ Newest first. **Add an entry whenever behaviour changes.**
   password shows รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง — so e-Timesheet does answer `authenticated:false`, and the 5-try pause
   counts. The two unknowns below are closed; kept for the record.
 - **On-screen ฝ่ายบัญชี → แผนกบัญชี** (owner): 40 strings in 23 webapp files, tests included; 1,951 tests pass.
+- **Two stapled invoices were read as one bill — `merge.py` now keeps them apart** (FA's P06595 feedback, 2026-12-01, bill `…-0002`). Two CRC tax
+  invoices on consecutive pages, same seller and same date, each printing `หน้าที่ 1/1` and its own NWMIE number. The reader returned page 1 with no
+  document number, so no conflict stopped the two-field rule (seller + date) from joining them: the bill kept page 1's money and page 2's number, and
+  page 2's 347.00 had no row. New `merge.separate_documents(text_a, text_b)`, read from the **transcripts** (so it works when the model missed a
+  number): (1) either page says `หน้าที่ 1/1` / `Page 1 of 1` → complete, never joins; (2) both pages print a labelled document number (≥4 digits,
+  ≥6 characters; labels เลขที่… / Invoice No / Receipt Running No / BILL NO; **not** a bare `No.`, so Order No. and house numbers are ignored) and
+  share none → different documents. A real continuation repeats its header number and still joins. `eval/test_merge.py` 26 → 43; all 21 model
+  suites pass. Not yet re-run on the real P06595 pages. **Still open from the same feedback:** bill `…-0011`, a handwritten cash bill (420) glued
+  to the invoice before it as a leftover page — `regions.attach_orphans` attaches a page the reader returned no bill for; a guard for a page with
+  its own printed heading was proposed and is **not built** (owner wants its consequences explained first). The two re-uploads that failed
+  (`PROVIDER_REQUEST_FAILED`, 30/11 13:43–13:56) predate the model server's current start (16:27) — cause unconfirmed.
 - **Unknowns for the first live login (closed, see above):** IT's note shows only a success, so a wrong password is *assumed* to come back as
   `authenticated:false`; if it comes back as an HTTP error or HTML instead, FA would see "ติดต่อ e-Timesheet ไม่ได้" and the
   5-try pause never counts. A failed connection now logs `ETIMESHEET_UNAVAILABLE` with the cause code (a certificate code
