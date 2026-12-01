@@ -408,6 +408,13 @@ Newest first. **Add an entry whenever behaviour changes.**
   accounts (`AUTH_TEST_MODE=true`, `AUTH_TEST_EMAIL`, `UAT_ACCESS_CODE`) and `ETIMESHEET_AUTH_URL` commented out, so the login page shows the old buttons
   and no e-Timesheet form. **No code was reverted** — everything is env-driven. To go back to e-Timesheet: copy `.env.etimesheet` over `.env` and restart the
   web app. Sets opened by real e-Timesheet logins are not visible to the `uat-` accounts unless their company matches.
+- **A file stayed "อ่านไม่สำเร็จ" over a bill that existed — fixed** (FA, P06595 `ค่าวัสดุ-ไม่มีVAT.pdf`). หยุดอ่าน was pressed 33 s after
+  สั่งอ่านใหม่; the reader's answer still landed (Gemini fallback) and filed bill 0045, but the cancel had parked `finalize_source` and nothing
+  re-armed it, and สั่งอ่านใหม่ then said NOTHING_TO_RETRY. Now `applyProviderSuccess` re-arms a settled finalizer after every chunk answer, and
+  `retry` re-arms a failed finalizer when every chunk already succeeded. The stuck file was repaired through `retry` (audit row carries the preparer's
+  email, though Claude ran it). Webapp 1,954 tests pass. **Found in the same check, not fixed:** WHT.pdf / PPV files show 0 pages 0 bills because
+  they were แนบไฟล์ onto bills (WHT.pdf onto 0008 **as สลิปโอนเงิน**, which wrongly satisfies the slip rule); discarding the second bill of an
+  invoice+receipt pair drops that page from every bill (P06782, P06788); `ค่าวัสดุ-ซีอาร์ซี.pdf` was never re-sent after 30/11.
 - **Unknowns for the first live login (closed, see above):** IT's note shows only a success, so a wrong password is *assumed* to come back as
   `authenticated:false`; if it comes back as an HTTP error or HTML instead, FA would see "ติดต่อ e-Timesheet ไม่ได้" and the
   5-try pause never counts. A failed connection now logs `ETIMESHEET_UNAVAILABLE` with the cause code (a certificate code
