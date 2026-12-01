@@ -360,6 +360,42 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-12-01 (sign-in with e-Timesheet; FA's trial sets open to all)
+
+- **Everyone signs in with their e-Timesheet username (รหัสพนักงาน) and password** (owner, from IT's
+  `authen_etimesheet_api` note). `lib/auth/etimesheet.ts` POSTs `json=1&token=<base64 JSON>` to `ETIMESHEET_AUTH_URL`
+  (apps/web/.env; `https://etimesheet.team.co.th/authen/th/service/signin`, reachable from the office LAN at 192.168.29.10:443).
+  The password is passed once and never logged or stored. Route `/api/auth/etimesheet`: separate Thai messages for wrong
+  password, never changed / older than 90 days (link to e-Timesheet's change page), inactive, unreachable (503, not a wrong
+  password); 5 wrong passwords per username per 5 min → wait.
+- **e-Timesheet decides the password, our users table the role.** Matched by employee number (migration **0050**,
+  `users.employee_no`, unique); an account made before is matched by email and given its number. **Anyone e-Timesheet
+  accepts who is not on FA's sheet is opened as a preparer** (owner) — sees only sets they open or are added to.
+  `scripts/import-finance-staff.mts` now writes each person's employee number (re-run 2026-12-01, 12 people): OWNER and
+  Super Admin = `rule_admin`, Verlify = `finance`; Super Admins see their sheet companies, the two with none see all (owner).
+- **The 14 sets FA made under `uat-preparer@` are `jobs.shared_trial`** (0050): every account sees them and works on them
+  by role (owner). `watchesJob` passes them for every accountant; new `ownsJob(job, actor)` in `billContext.ts` replaced
+  all 33 `job.ownerEmail ===/!==` checks. Sets opened afterwards follow the normal owner/company rules.
+- **Trial login off** (owner): `AUTH_TEST_MODE=false`, `AUTH_TEST_EMAIL` / `UAT_ACCESS_CODE` commented out in
+  apps/web/.env (old copy `.env.pre-etimesheet`); the login page shows only the e-Timesheet form where it is configured.
+  `plainHttpTrial` (session cookie without Secure on an `http://` APP_ORIGIN) now keys on a non-production build instead
+  of test mode, else nobody could stay signed in over the LAN link.
+- Webapp `93f54e5`, 1,950 tests pass (+9 in `etimesheetSignIn.test.ts`, against a fake e-Timesheet). **Not verified: a
+  real e-Timesheet sign-in** (no real password may be typed by Claude) — the owner's first login is the test, including
+  whether Node accepts the server's TLS certificate. The owner's own old dev sets (owner `meta22888@…`) are not shared
+  trial sets, so an e-Timesheet login under a company email will not see them. **Plain http on the LAN**: real passwords
+  cross the office network unencrypted to this laptop until the app moves behind HTTPS.
+
+### 2026-11-30 (Thai user manual for FA's UAT)
+
+- **`manual/คู่มือการใช้งาน_TEAM_ADV_Clear.docx`** (40 pages, all three roles, UAT login). Screenshots in `manual/shots/`;
+  text and generator in `manual/source/` (`content.cjs` + `sec567.cjs` → `node build.cjs`, needs `npm i docx`). No code changed.
+- **Built on a demo set in the local DB:** project `DEMO-MANUAL` (`project-23`), set `01-CA-DEMO-MANUAL-26110001-01` (`job-32`, exported),
+  read from `data/samples/บิลเงินสด_ร้านค้า_5ใบ.pdf` with the owner's own accounts. Fake ใบเบิก/memo/slip in `manual/demo-files/`. Delete it only if the owner asks.
+- **Driving the webapp headless:** `INVALID_ORIGIN` from anything but `APP_ORIGIN`, and Next dev serves no client JS to `127.0.0.1`.
+  The way through is `manual/source/proxy.cjs` (localhost:3100 → :3000, Origin rewritten on writes); Playwright `route.continue`/`route.fetch` header overrides do not work (Origin is browser-owned; multipart file bodies are dropped).
+- **Found on arrival: the model server on :8000 was down**, so FA's uploads had been failing; restarted via `start-local.ps1`.
+
 ### 2026-11-26 (FA's UAT feedback: slip after approval, ใบเบิก read on เปิดชุดเคลียร์, signer names, Gemini fallback, lost pages and duplicates)
 
 - **Slip after approval** (owner, reverses 2026-09-30): อนุมัติ no longer waits for the transfer slip. After approval a set that moves money
