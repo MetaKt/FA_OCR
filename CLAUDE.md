@@ -446,9 +446,9 @@ Newest first. **Add an entry whenever behaviour changes.**
   `date` columns as UTC-shifted (one day early); import `packages/db/src/postgresClient.ts` for its type parsers.
 - **2026-12-02: no new project could be made after P05797 was deleted by hand** (generic สร้างโครงการไม่สำเร็จ). The id was
   `project-<row count + 1>`: 26 rows after the delete gave `project-27`, which exists → `projects_pkey` (23505). Now
-  `nextProjectId` = highest `project-N` + 1, in both `createProject` and `projectIdFor` (`job.create` with a new code).
-  Webapp `62cd1f1`, 2,018 tests pass. **Sets use the same count rule** (`job-${existing.length + 1}`): deleting a set by
-  hand would break opening new sets the same way — not fixed, nothing in the app deletes a set.
+  `nextNumberedId` = highest `project-N` + 1, in both `createProject` and `projectIdFor` (`job.create` with a new code).
+  Webapp `62cd1f1`, 2,018 tests pass. **Set ids (`job-N`) fixed the same way** (owner), webapp `bedb8ef`, so deleting a
+  set by hand no longer blocks new sets; 834 service tests pass.
 - **2026-12-02: สังกัด BU ran off the ป.3 PDF** (FA, set `08-CA-P06945-26110001-01`, already exported so left as is). The ใบเบิก
   prints "สังกัด BG ___ AG/AM/PL/UNIT ___" and the reader kept the labels ("BG GFE AG/AM/PL/UNIT GFE"). Model side:
   `requisition_reader._business_unit` cuts the labels (also when glued to the value), keeps a value once if both blanks
