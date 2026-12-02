@@ -410,6 +410,9 @@ Newest first. **Add an entry whenever behaviour changes.**
   web app. Sets opened by real e-Timesheet logins are not visible to the `uat-` accounts unless their company matches.
 - **2026-12-02: e-Timesheet login back on** (FA asked): `.env.etimesheet` copied over `.env`, web app restarted, login page shows only
   the e-Timesheet form. The trial-login copy is kept as `apps/web/.env.trial` (copy it over `.env` and restart to switch back).
+  Same day, owner: **both at once** — `AUTH_TEST_MODE=true`, `AUTH_TEST_EMAIL=uat-preparer@example.com` only, `UAT_ACCESS_CODE` kept,
+  `ETIMESHEET_AUTH_URL` kept; the login page shows the e-Timesheet form with the test card below (no code change). Everyone on
+  uat-preparer is one person to the set lock and the audit. Remove the three lines when FA's testing ends.
 - **A file stayed "อ่านไม่สำเร็จ" over a bill that existed — fixed** (FA, P06595 `ค่าวัสดุ-ไม่มีVAT.pdf`). หยุดอ่าน was pressed 33 s after
   สั่งอ่านใหม่; the reader's answer still landed (Gemini fallback) and filed bill 0045, but the cancel had parked `finalize_source` and nothing
   re-armed it, and สั่งอ่านใหม่ then said NOTHING_TO_RETRY. Now `applyProviderSuccess` re-arms a settled finalizer after every chunk answer, and
