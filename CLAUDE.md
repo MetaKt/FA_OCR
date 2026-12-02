@@ -444,6 +444,11 @@ Newest first. **Add an entry whenever behaviour changes.**
   **Before the company-server deploy: download both CSVs from the two pages and commit them to `docs/`** — screen
   edits make the repo files fall behind the database. Trap hit: a one-off tsx script with a raw `pg.Client` reads
   `date` columns as UTC-shifted (one day early); import `packages/db/src/postgresClient.ts` for its type parsers.
+- **2026-12-02: no new project could be made after P05797 was deleted by hand** (generic สร้างโครงการไม่สำเร็จ). The id was
+  `project-<row count + 1>`: 26 rows after the delete gave `project-27`, which exists → `projects_pkey` (23505). Now
+  `nextProjectId` = highest `project-N` + 1, in both `createProject` and `projectIdFor` (`job.create` with a new code).
+  Webapp `62cd1f1`, 2,018 tests pass. **Sets use the same count rule** (`job-${existing.length + 1}`): deleting a set by
+  hand would break opening new sets the same way — not fixed, nothing in the app deletes a set.
 - **A file stayed "อ่านไม่สำเร็จ" over a bill that existed — fixed** (FA, P06595 `ค่าวัสดุ-ไม่มีVAT.pdf`). หยุดอ่าน was pressed 33 s after
   สั่งอ่านใหม่; the reader's answer still landed (Gemini fallback) and filed bill 0045, but the cancel had parked `finalize_source` and nothing
   re-armed it, and สั่งอ่านใหม่ then said NOTHING_TO_RETRY. Now `applyProviderSuccess` re-arms a settled finalizer after every chunk answer, and
