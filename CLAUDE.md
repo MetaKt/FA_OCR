@@ -449,6 +449,15 @@ Newest first. **Add an entry whenever behaviour changes.**
   `nextProjectId` = highest `project-N` + 1, in both `createProject` and `projectIdFor` (`job.create` with a new code).
   Webapp `62cd1f1`, 2,018 tests pass. **Sets use the same count rule** (`job-${existing.length + 1}`): deleting a set by
   hand would break opening new sets the same way — not fixed, nothing in the app deletes a set.
+- **2026-12-02: สังกัด BU ran off the ป.3 PDF** (FA, set `08-CA-P06945-26110001-01`, already exported so left as is). The ใบเบิก
+  prints "สังกัด BG ___ AG/AM/PL/UNIT ___" and the reader kept the labels ("BG GFE AG/AM/PL/UNIT GFE"). Model side:
+  `requisition_reader._business_unit` cuts the labels (also when glued to the value), keeps a value once if both blanks
+  agree, joins different ones with " / "; prompt now describes the real line. `test_requisition` 30. Model server restarted.
+  Webapp `5083676`: every BU print in `evidencePdf.ts` uses `lineToFit` (shrinks to 6 pt, then clips). Sets already read keep
+  their BU — fix by hand in หัวฟอร์ม ป.3 before อนุมัติ.
+- **2026-12-02: P05797 deleted by hand broke project creation** — new project ids were `project-<count+1>`, so deleting
+  `project-15` made the next id collide. Fixed in webapp `62cd1f1` (highest number + 1). Lesson: don't delete rows by hand.
+  **ชุดเคลียร์ทั้งหมด got a search box** (`7263f07`, `matchingSets` in `lib/jobs/projectSearch.ts`).
 - **A file stayed "อ่านไม่สำเร็จ" over a bill that existed — fixed** (FA, P06595 `ค่าวัสดุ-ไม่มีVAT.pdf`). หยุดอ่าน was pressed 33 s after
   สั่งอ่านใหม่; the reader's answer still landed (Gemini fallback) and filed bill 0045, but the cancel had parked `finalize_source` and nothing
   re-armed it, and สั่งอ่านใหม่ then said NOTHING_TO_RETRY. Now `applyProviderSuccess` re-arms a settled finalizer after every chunk answer, and

@@ -63,7 +63,8 @@ Rules:
 
 Where each field is:
 - advanceNo: after "ADVANCE No." or "ADV.No." near the top. Often blank -> null.
-- requesterName, requesterEmployeeId, businessUnit: line 1 "ข้าพเจ้า ____ รหัสพนักงาน ____ สังกัด BU ____".
+- requesterName, requesterEmployeeId, businessUnit: line 1 "ข้าพเจ้า ____ รหัสพนักงาน ____ สังกัด BG ____ AG/AM/PL/UNIT ____".
+  businessUnit is only what is written in those blanks, never the printed labels (สังกัด, BU, BG, AG/AM/PL/UNIT). If both blanks hold the same value, give it once.
 - requestedAmount: "ขอเบิกเงินจำนวน ____ บาท".
 - purpose: "project" when block 1.1 ทดรองจ่ายโครงการ is filled in, "admin" when block 1.2 (ADMIN) is. Else null.
 - projectCode, projectTitle: "โครงการเลขที่ ____ ชื่อ ____" in block 1.1. The code looks like P05536. projectTitle is the name written after ชื่อ, exactly as written.
@@ -114,6 +115,28 @@ def _text(value, limit=300):
     return cleaned[:limit] or None
 
 
+_BU_LABELS = re.compile(r"สังกัด|AG\s*/\s*AM\s*/\s*PL\s*/\s*UNIT|\bB[GU]\b", re.IGNORECASE)
+
+
+def _business_unit(value):
+    """The filled-in BU only, never the form's printed labels.
+
+    The form prints "สังกัด BG ____ AG/AM/PL/UNIT ____", and a reading that copies the line whole gives
+    "BG GFE AG/AM/PL/UNIT GFE", which then runs off the ป.3 (FA, 2026-12-02). The labels are cut out
+    wherever they sit, even glued to a value ("GFEAG/AM/PL/UNIT"); what is left in each blank is kept,
+    once if both blanks say the same, joined with " / " if they differ.
+    """
+    text = _text(value, 200)
+    if not text:
+        return None
+    parts = []
+    for part in _BU_LABELS.split(text):
+        part = part.strip(" :-_/.,")
+        if part and part not in parts:
+            parts.append(part)
+    return (" / ".join(parts))[:60] or None
+
+
 def normalise(data):
     """The answer as the webapp's form takes it: trimmed text, real dates, a non-negative amount."""
     jsonschema.validate(data, SCHEMA)
@@ -123,7 +146,7 @@ def normalise(data):
         "advanceNo": _text(data.get("advanceNo"), 60),
         "requesterName": _text(data.get("requesterName"), 120),
         "requesterEmployeeId": _text(data.get("requesterEmployeeId"), 40),
-        "businessUnit": _text(data.get("businessUnit"), 60),
+        "businessUnit": _business_unit(data.get("businessUnit")),
         "requestedAmount": round(float(amount), 2) if isinstance(amount, (int, float)) and amount >= 0 else None,
         "purpose": data.get("purpose") if data.get("purpose") in ("project", "admin") else None,
         "projectCode": _text(data.get("projectCode"), 40),

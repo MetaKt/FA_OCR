@@ -62,6 +62,16 @@ check("travelPurpose", got["travelPurpose"], "ค่าใช้จ่ายโ�
 bad = dict(ANSWER, dateFrom="1 พ.ย. 69", requestedAmount=-5)
 check("unparsed date is null", R.normalise(bad)["dateFrom"], None)
 check("negative amount is null", R.normalise(bad)["requestedAmount"], None)
+
+# สังกัด BU: the printed labels never come through (FA, 2026-12-02).
+bu = lambda value: R.normalise(dict(ANSWER, businessUnit=value))["businessUnit"]
+check("plain BU kept", bu("PMCS"), "PMCS")
+check("BG + UNIT labels, same value once", bu("BG GFE AG/AM/PL/UNIT GFE"), "GFE")
+check("label glued to the value", bu("BG GFEAG/AM/PL/UNIT"), "GFE")
+check("two different values", bu("สังกัด BG GFE AG/AM/PL/UNIT PL2"), "GFE / PL2")
+check("labels only is null", bu("สังกัด BG ___ AG/AM/PL/UNIT ___"), None)
+check("BU label dropped", bu("BU: WRE"), "WRE")
+check("a value containing BG letters kept", bu("BGTEAM"), "BGTEAM")
 try:
     R.normalise(dict(ANSWER, extra="x"))
     check("extra key refused", False, True)
