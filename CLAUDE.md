@@ -413,6 +413,15 @@ Newest first. **Add an entry whenever behaviour changes.**
   Same day, owner: **both at once** — `AUTH_TEST_MODE=true`, `AUTH_TEST_EMAIL=uat-preparer@example.com` only, `UAT_ACCESS_CODE` kept,
   `ETIMESHEET_AUTH_URL` kept; the login page shows the e-Timesheet form with the test card below (no code change). Everyone on
   uat-preparer is one person to the set lock and the audit. Remove the three lines when FA's testing ends.
+- **2026-12-02: preparers share a project** (owner). Migration **0051** (applied locally): `projects.owner_email` (backfilled
+  from the `project.create` audit row; all 26 local projects got one) and `project_members`. The owner alone adds/removes a
+  preparer on the project's set list (`ProjectMembersPanel`, actions `project.members` / `project.setMember`); the person
+  must have signed in once. **A member sees the project and every set in it, and works on them as a set contributor**
+  (bills, uploads, lock) — done by widening `isJobContributor`, so set header, advance and sending stay the set owner's.
+  A preparer outside an owned project no longer sees it, and `job.create` refuses `NOT_PROJECT_MEMBER`; a taken project
+  code names its owner on สร้างโครงการใหม่. Set-level ผู้ร่วมอัปโหลด unchanged. `app_can_read_job` (RLS) not widened — it never
+  counted set contributors either. Webapp `8b41bd3`, 1,964 tests pass. **Not seen in the browser** (no second account).
+  FA's trial projects are owned by uat-preparer, so only someone signed in as uat-preparer can add members to them.
 - **A file stayed "อ่านไม่สำเร็จ" over a bill that existed — fixed** (FA, P06595 `ค่าวัสดุ-ไม่มีVAT.pdf`). หยุดอ่าน was pressed 33 s after
   สั่งอ่านใหม่; the reader's answer still landed (Gemini fallback) and filed bill 0045, but the cancel had parked `finalize_source` and nothing
   re-armed it, and สั่งอ่านใหม่ then said NOTHING_TO_RETRY. Now `applyProviderSuccess` re-arms a settled finalizer after every chunk answer, and
