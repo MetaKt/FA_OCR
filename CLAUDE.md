@@ -422,6 +422,12 @@ Newest first. **Add an entry whenever behaviour changes.**
   code names its owner on สร้างโครงการใหม่. Set-level ผู้ร่วมอัปโหลด unchanged. `app_can_read_job` (RLS) not widened — it never
   counted set contributors either. Webapp `8b41bd3`, 1,964 tests pass. **Not seen in the browser** (no second account).
   FA's trial projects are owned by uat-preparer, so only someone signed in as uat-preparer can add members to them.
+- **2026-12-02: บิลเงินสด counts as a receipt** (FA, answers the open R-SLIP-001 question): new rule set
+  `docs/rules/2026-12-02-baseline-rules.csv`, R-SLIP-001 `whenMissingAll` gains `cash_bill`. Published locally (superseding
+  2026-11-12, 8 regression cases pass), which queued a re-check of 190 bills in sets still with the preparer; sets in review or
+  exported keep the rules they were checked with. A cash bill the reader did not tag `cash_bill` still asks for a slip.
+  **Found on the way:** the ประกาศใช้ button on /rules/import never sends `supersedes`, so publishing a corrected baseline from
+  the screen is refused (same rule ids overlap) — only a script can replace a set today.
 - **A file stayed "อ่านไม่สำเร็จ" over a bill that existed — fixed** (FA, P06595 `ค่าวัสดุ-ไม่มีVAT.pdf`). หยุดอ่าน was pressed 33 s after
   สั่งอ่านใหม่; the reader's answer still landed (Gemini fallback) and filed bill 0045, but the cancel had parked `finalize_source` and nothing
   re-armed it, and สั่งอ่านใหม่ then said NOTHING_TO_RETRY. Now `applyProviderSuccess` re-arms a settled finalizer after every chunk answer, and
