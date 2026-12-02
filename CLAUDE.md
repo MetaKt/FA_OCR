@@ -428,6 +428,22 @@ Newest first. **Add an entry whenever behaviour changes.**
   exported keep the rules they were checked with. A cash bill the reader did not tag `cash_bill` still asks for a slip.
   **Found on the way:** the ประกาศใช้ button on /rules/import never sends `supersedes`, so publishing a corrected baseline from
   the screen is refused (same rule ids overlap) — only a script can replace a set today.
+- **2026-12-02: a category decides its own document and WHT checks; both admin pages edit a row at a time** (owner).
+  `lib/services/categoryRules.ts` builds each category's `required_evidence` rules and `R-WHT-RATE-<cat>` from the
+  category; existing rules are matched by category + document so **rule ids (and signed exceptions) never change**.
+  `ruleAdminService.ts`: `category.save` writes a new catalog version + a new rule set (live regression cases copied,
+  must pass, old set retired) in one transaction; `rules.saveRule` edits any rule that is not category-owned;
+  a category CSV upload rebuilds the rules; the rules CSV import refuses category rows that disagree with the
+  categories and its ประกาศใช้ now retires the set it fully repeats (refuses by name if it would drop rules) — the
+  screen import could never publish before. Admin ค่าแรง (6111500 6112400 6211500 6211801 6281500 6281801) now asks
+  for ID card (no waiver) + slip (waiver), same as project — owner's choice; in the repo CSV and live locally
+  (set `c17befce…`; diffed: 36 rules unchanged, 12 added). New regression case `tc-admin-labour-no-transfer-slip`.
+  Pages: แก้ per row + ดาวน์โหลด CSV on /admin/categories and /rules/import; everything else looks as before.
+  A ticked document is required **on its own** (ticking receipt + tax invoice asks for both, not either).
+  Webapp `49ef583`, `c761484`, `1034544` (a fresh DB with no rules in force skips the rebuild); 2,002 tests pass. **Not clicked through in a browser** (no rule_admin test login).
+  **Before the company-server deploy: download both CSVs from the two pages and commit them to `docs/`** — screen
+  edits make the repo files fall behind the database. Trap hit: a one-off tsx script with a raw `pg.Client` reads
+  `date` columns as UTC-shifted (one day early); import `packages/db/src/postgresClient.ts` for its type parsers.
 - **A file stayed "อ่านไม่สำเร็จ" over a bill that existed — fixed** (FA, P06595 `ค่าวัสดุ-ไม่มีVAT.pdf`). หยุดอ่าน was pressed 33 s after
   สั่งอ่านใหม่; the reader's answer still landed (Gemini fallback) and filed bill 0045, but the cancel had parked `finalize_source` and nothing
   re-armed it, and สั่งอ่านใหม่ then said NOTHING_TO_RETRY. Now `applyProviderSuccess` re-arms a settled finalizer after every chunk answer, and
