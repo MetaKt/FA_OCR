@@ -408,6 +408,8 @@ Newest first. **Add an entry whenever behaviour changes.**
   accounts (`AUTH_TEST_MODE=true`, `AUTH_TEST_EMAIL`, `UAT_ACCESS_CODE`) and `ETIMESHEET_AUTH_URL` commented out, so the login page shows the old buttons
   and no e-Timesheet form. **No code was reverted** — everything is env-driven. To go back to e-Timesheet: copy `.env.etimesheet` over `.env` and restart the
   web app. Sets opened by real e-Timesheet logins are not visible to the `uat-` accounts unless their company matches.
+- **2026-12-02: e-Timesheet login back on** (FA asked): `.env.etimesheet` copied over `.env`, web app restarted, login page shows only
+  the e-Timesheet form. The trial-login copy is kept as `apps/web/.env.trial` (copy it over `.env` and restart to switch back).
 - **A file stayed "อ่านไม่สำเร็จ" over a bill that existed — fixed** (FA, P06595 `ค่าวัสดุ-ไม่มีVAT.pdf`). หยุดอ่าน was pressed 33 s after
   สั่งอ่านใหม่; the reader's answer still landed (Gemini fallback) and filed bill 0045, but the cancel had parked `finalize_source` and nothing
   re-armed it, and สั่งอ่านใหม่ then said NOTHING_TO_RETRY. Now `applyProviderSuccess` re-arms a settled finalizer after every chunk answer, and
