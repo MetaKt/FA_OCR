@@ -378,7 +378,11 @@ Newest first. **Add an entry whenever behaviour changes.**
   34/34 read, all schema-valid): **75.8% (491/648)** against Gemini one_call's 88.4% and the laptop's 76.4%. Every future
   company model is compared against this label. **One field explains most of the gap: `originalTotal` 14.7%** (Gemini
   94.1%) — the same pattern Gemini had before its one-call prompt gained the webapp's rule 9h (a page's single total
-  went only into `clearingAmount`). Not fixed; the next accuracy step. Also weak: sellerAddress 39.4, sellerName 44.1,
+  went only into `clearingAmount`). **Fixed the same day**: the shared stage-2 prompt never defined originalTotal
+  (the company Qwen left it null on 29/34 pages; the laptop's qwen3:4b filled it anyway). One rule line, the same
+  wording as Gemini's, took originalTotal **14.7% → 85.3%** and the company score **75.8% → 79.8% (517/648)**
+  (`results-company-2026-12-03-totals`, the new baseline label). amountBeforeVat 47.1 → 41.2 (2 fields, inside churn).
+  Model server restarted. Also weak: sellerAddress 39.4, sellerName 44.1,
   paymentMethod 25.0. Better than Gemini: payeeType 84.4 (vs 71.9), vatRate 100.
 
 ### 2026-12-01 (sign-in with e-Timesheet; FA's trial sets open to all)
