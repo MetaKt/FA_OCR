@@ -18,6 +18,7 @@ files, and scores.json beside them holds numbers only -- no field values -- so t
 later without re-reading anything. Nothing here prints what is written on a document.
 """
 import argparse
+from datetime import date
 import json
 import re
 import subprocess
@@ -28,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import harness  # noqa: E402
 
 ROOT = harness.ROOT
-REFERENCE_DATE = "2026-07-31"  # the golden key's month; pins src/docdate.py so the score does not drift
+REFERENCE_DATE = date(2026, 7, 31)  # the golden key's month; pins src/docdate.py so the score does not drift
 LINE = re.compile(r"^\s{2}(\S.*?)\s+(\d+\.\d)%\s+\((\d+)/(\d+)\)\s*$")
 OVERALL = re.compile(r"^overall\s+(\d+\.\d)%\s+\((\d+)/(\d+) fields\)")
 
