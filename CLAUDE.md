@@ -362,6 +362,13 @@ Newest first. **Add an entry whenever behaviour changes.**
 
 ### 2026-12-03 (two readers: company AI server and Gemini)
 
+- **English "RECEIPT / TAX INVOICE" headings now give roles** (FA, hotel bill `…P05925…-0001`, asked for a slip). `doctypes`
+  read only Thai headings, so an English-only page got no role. `ENGLISH_RECEIPT` (OFFICIAL RECEIPT, RECEIPT / TAX INVOICE,
+  RECEIPT alone on a line) and `ENGLISH_TAX_INVOICE` (TAX INVOICE not followed by No./#/date/digits). On the 47 stored
+  transcripts exactly 1 page changes, correctly (clr-p036); "Receipt Running No", "Sales Receipt" in a caption and
+  "TAX INVOICE NO." stay unmatched. An English receipt heading also outranks CASH SALE. `test_doctypes` 78. Bills already
+  read keep their roles — fix by แก้ประเภทเอกสาร in จัดการเอกสาร. Model server restarted.
+
 - **This laptop's own models are out of the webapp** (owner): the admin switch, `AiProviderSchema`, `AI_PROVIDERS`
   and `maxPagesFor` know only `ai_server` (default) and `gemini_checked`. `AI_PROVIDER=ai_server` in `apps/web/.env`,
   `.env.trial`, `.env.etimesheet` (a stored or configured `local` is now invalid). `start-local.ps1` no longer starts

@@ -83,6 +83,17 @@ _OUTRANKS_ENGLISH_CASH = ("ใบเสร็จรับเงิน", "ใบ�
 # matched around, because the label turns up mid-sentence as often as at a line start.
 _LABEL_FORMS = re.compile(r"(?:เลขที่|เลขที|อ้างอิง|ตาม|หมายเลข)\s*ใบกำกับ(?:ภาษี)?")
 
+# English headings (FA, 2026-12-03): a hotel's "RECEIPT / TAX INVOICE" page had no Thai heading, so it got
+# no role and was asked for a transfer slip, as บิลเงินสด was the day before. Narrow on purpose, measured on
+# the 47 stored transcripts (1 page gains, the right one): RECEIPT counts only as a heading -- OFFICIAL
+# RECEIPT, RECEIPT / TAX INVOICE, or alone on its line -- never "Receipt Running No" (a toll ticket's
+# label) or "Sales Receipt" inside a caption. TAX INVOICE counts unless a number or date follows it, the
+# English of เลขที่ใบกำกับภาษี above ("TAX INVOICE NO. 17967").
+ENGLISH_RECEIPT = re.compile(
+    r"\bOFFICIAL\s+RECEIPT\b|\bRECEIPT\s*/\s*TAX\s+INVOICE\b|\bTAX\s+INVOICE\s*/\s*RECEIPT\b|^[\W_]*RECEIPT[\W_]*$",
+    re.IGNORECASE | re.MULTILINE)
+ENGLISH_TAX_INVOICE = re.compile(r"\bTAX\s+INVOICE\b(?!\s*(?:NO\b|NO\.|#|NUMBER|DATE|:?\s*\d))", re.IGNORECASE)
+
 
 def roles_for_page(transcript):
     """Every role the page's own headings establish, in a stable order. Possibly empty."""
@@ -93,9 +104,16 @@ def roles_for_page(transcript):
     for heading, role in HEADING_ROLES:
         if heading in text and role not in roles:
             roles.append(role)
+    english = []
+    if ENGLISH_RECEIPT.search(text) and "receipt" not in roles:
+        english.append("receipt")
+    if ENGLISH_TAX_INVOICE.search(text) and "tax_invoice" not in roles:
+        english.append("tax_invoice")
+    roles += english
     if ("cash_bill" not in roles
             and any(h in text for h in ENGLISH_CASH_HEADINGS)
-            and not any(h in text for h in _OUTRANKS_ENGLISH_CASH)):
+            and not any(h in text for h in _OUTRANKS_ENGLISH_CASH)
+            and not english):
         roles.append("cash_bill")
     return roles
 

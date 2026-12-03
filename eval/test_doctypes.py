@@ -248,5 +248,15 @@ D.apply_copy_marks([b5], {0: "สำเนา"})
 check("confidence is only ever lowered", b5["documentType"]["confidence"], 0.3)
 check("a bill with no regions is safe", D.apply_copy_marks([{"candidateIndex": 1}], {0: "สำเนา"}), [])
 
+# English headings (FA, 2026-12-03): a hotel receipt headed only in English had no role at all.
+check("RECEIPT / TAX INVOICE", D.roles_for_page("One Budget Hotel\nRECEIPT / TAX INVOICE\nTAX INVOICE NO. 17967 (ORIGINAL)"), ["receipt", "tax_invoice"])
+check("OFFICIAL RECEIPT alone", D.roles_for_page("ABC Co., Ltd.\nOFFICIAL RECEIPT\nNo. 55"), ["receipt"])
+check("RECEIPT on its own line", D.roles_for_page("Shop\n**RECEIPT**\nTotal 100"), ["receipt"])
+check("a tax invoice number is not a heading", D.roles_for_page("Payment for TAX INVOICE NO. 4455"), [])
+check("a toll ticket's running number is not a heading", D.roles_for_page("Receipt Running No : 123"), [])
+check("Sales Receipt in a caption is not a heading", D.roles_for_page("(Invoice/Shipment/Sales Receipt)"), [])
+check("English receipt outranks CASH SALE", D.roles_for_page("OFFICIAL RECEIPT / TAX INVOICE CASH SALE"), ["receipt", "tax_invoice"])
+check("CASH SALE alone is still a cash bill", D.roles_for_page("CASH SALE 現兑單"), ["cash_bill"])
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
