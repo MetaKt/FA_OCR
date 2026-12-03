@@ -360,6 +360,21 @@ deadline and `MAX_BODY_MB`, the slot count by VRAM for local and by host memory 
 
 Newest first. **Add an entry whenever behaviour changes.**
 
+### 2026-12-03 (two readers: company AI server and Gemini)
+
+- **This laptop's own models are out of the webapp** (owner): the admin switch, `AiProviderSchema`, `AI_PROVIDERS`
+  and `maxPagesFor` know only `ai_server` (default) and `gemini_checked`. `AI_PROVIDER=ai_server` in `apps/web/.env`,
+  `.env.trial`, `.env.etimesheet` (a stored or configured `local` is now invalid). `start-local.ps1` no longer starts
+  Ollama. Gemini stays the fallback when the company server fails or reads nothing. Webapp `ba98f38`, 2,020 tests pass.
+- **Model server:** `READER` defaults to `company`; `/health` no longer needs Ollama — it reports each reader's
+  readiness and models (`readers.company.stage1/stage2`, `readers.gemini.model`) and is 503 only when the default
+  reader is not configured. The local path (`x-reader: local`) still works if called; nothing calls it. A company
+  read's `X-Model-Name` now names the stage-2 lease when `COMPANY_STAGE2_MODEL` is blank (it was recorded `typhoon+`).
+- **การอ่านเอกสาร shows โมเดลที่ใช้อยู่**, read from the model server's `/health` (`lib/ai/modelServerStatus.ts`).
+- **Changing a model later is a setting + restart, not code:** company — `COMPANY_STAGE1_LEASE/MODEL` (page reader),
+  `COMPANY_STAGE2_LEASE/MODEL` (field picker), once IT has loaded it under a lease; Gemini — `GEMINI_MODEL`. Before
+  switching, score the new model on the golden key with `eval/compare_reader.py` and keep it only if not worse.
+
 ### 2026-12-01 (sign-in with e-Timesheet; FA's trial sets open to all)
 
 - **Everyone signs in with their e-Timesheet username (รหัสพนักงาน) and password** (owner, from IT's

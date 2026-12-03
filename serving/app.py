@@ -115,11 +115,29 @@ async def _startup():
 
 @app.get("/health")
 async def health():
-    """Is the service up *and* can it actually reach its models?
+    """Is the service up, and which readers and models would it use?
 
-    A health check that only proves the web server is running is worse than none -- it reports
-    green while every extraction fails with 503.
+    Since 2026-12-03 the webapp offers only the company server and Gemini, so this laptop's Ollama is no
+    longer required: its models are reported only when it answers. A reader that is not configured is
+    named with its reason; the service is unhealthy only when the default reader cannot run. The company
+    server itself is not called here -- that would take a lease on IT's server for every health check.
     """
+    company, gemini = config.company_unready(), config.gemini_unready()
+    readers = {
+        "company": {"ready": company is None, "reason": company,
+                    "stage1": f"{config.COMPANY_STAGE1_LEASE}: {config.COMPANY_STAGE1_MODEL}",
+                    "stage2": f"{config.COMPANY_STAGE2_LEASE}: {config.COMPANY_STAGE2_MODEL or '(model named by the lease)'}"},
+        "gemini": {"ready": gemini is None, "reason": gemini, "model": f"{config.GEMINI_MODEL} ({config.GEMINI_MODE})"},
+    }
+    body = {"status": "ok", "defaultReader": config.READER, "readers": readers,
+            "maxConcurrentGemini": config.MAX_CONCURRENT_GEMINI,
+            "maxConcurrentCompany": config.MAX_CONCURRENT_COMPANY,
+            "inferenceDeadlineSeconds": config.INFERENCE_DEADLINE_S}
+    if config.READER in readers and not readers[config.READER]["ready"]:
+        return JSONResponse(status_code=503, content={**body, "status": "unhealthy",
+                                                      "reason": f"default reader {config.READER}: {readers[config.READER]['reason']}"})
+    if config.READER != "local":
+        return body
     try:
         r = httpx.get(f"{config.MODEL_BASE_URL.rstrip('/')}/api/tags", timeout=5)
         r.raise_for_status()
@@ -230,7 +248,9 @@ def _model_headers(reader):
         return {"X-Model-Name": f"{config.GEMINI_MODEL}:{config.GEMINI_MODE}",
                 "X-Model-Version": "gemini-api"}
     if reader == "company":
-        return {"X-Model-Name": f"{config.COMPANY_STAGE1_MODEL}+{config.COMPANY_STAGE2_MODEL}",
+        # The stage-2 model name comes back in IT's lease reply; when it is not set here, the lease name
+        # is what identifies it (it was recorded blank, "typhoon+", until 2026-12-03).
+        return {"X-Model-Name": f"{config.COMPANY_STAGE1_MODEL}+{config.COMPANY_STAGE2_MODEL or config.COMPANY_STAGE2_LEASE}",
                 "X-Model-Version": "company-ai-server"}
     return {"X-Model-Name": f"{config.STAGE1_MODEL}+{config.STAGE2_MODEL}",
             "X-Model-Version": f"{_model_versions.get(config.STAGE1_MODEL, 'unknown')}+"

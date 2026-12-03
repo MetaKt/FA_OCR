@@ -35,7 +35,9 @@ MODEL_BASE_URL = os.environ.get("MODEL_BASE_URL", "http://localhost:11434")
 # from the webapp. A request names its reader in the `x-reader` header (the webapp's admin switch
 # sends it); this is only the default for a request that names none.
 READERS = ("local", "gemini", "company")
-READER = os.environ.get("READER", "local").strip().lower() or "local"
+# "local" (this laptop's Ollama) stays a working path but nothing sends it since 2026-12-03, when the webapp
+# dropped it; the default is the company server.
+READER = os.environ.get("READER", "company").strip().lower() or "company"
 
 # The same three variables the webapp reads, so one .env feeds both (scripts/start-local.ps1 in
 # the webapp hands them over). GEMINI_MODEL defaults to the model measured on 2026-10-05.
